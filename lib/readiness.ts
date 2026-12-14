@@ -1,0 +1,143 @@
+// Pure maths for "Check a wallet against this goal" and the 90-day goal stress test.
+// No network calls: the server route supplies balances, USD prices and daily USD price history.
+import { rateAt, type GoalMode, type RatePoint } from "./rates.ts";
+
+const DAY = 86_400_000;
+export const MIN_HISTORY_DAYS = 15;
+
+export type PricePoint = [timestampMs: number, usd: number];
+
+export interface PricedHolding {
+  mint: string;
+  symbol: string;
+  name: string;
+  amount: number; // ui amount (decimals applied)
+  priceUsd: number;
+  valueUsd: number;
+  history: PricePoint[]; // ~90 days of daily USD prices, any order
+}
+
+/** One close per UTC day (the last point seen that day), sorted ascending. */
+export function dailyCloses(points: PricePoint[]): PricePoint[] {
+  const byDay = new Map<number, PricePoint>();
+  for (const [t, p] of [...points].sort((a, b) => a[0] - b[0])) {
+    if (!(p > 0)) continue;
+    byDay.set(Math.floor(t / DAY), [Math.floor(t / DAY) * DAY, p]);
+  }
+  return [...byDay.values()].sort((a, b) => a[0] - b[0]);
+}
+
+/**
+ * Weekly 1σ move as a fraction: std-dev of daily log returns × √7.
+ * null when there are fewer than MIN_HISTORY_DAYS daily closes (too new to judge).
+ */
+export function weeklyVol(points: PricePoint[]): number | null {
+  const d = dailyCloses(points);
+  if (d.length < MIN_HISTORY_DAYS) return null;
+  const rets: number[] = [];
+  for (let i = 1; i < d.length; i++) {
+    const days = (d[i][0] - d[i - 1][0]) / DAY;
+    rets.push(Math.log(d[i][1] / d[i - 1][1]) / Math.sqrt(days)); // scale gaps to per-day
+  }
+  const mu = rets.reduce((a, b) => a + b, 0) / rets.length;
+  const variance = rets.reduce((a, r) => a + (r - mu) ** 2, 0) / (rets.length - 1);
+  return Math.sqrt(variance) * Math.sqrt(7);
+}
+
+export interface HoldingRisk {
+  mint: string;
+  symbol: string;
+  valueUsd: number;
+  weeklyDrop: number; // fraction lost in a bad (1σ) week; 1 when there's no usable history
+  safeUsd: number; // valueUsd × (1 − weeklyDrop), floored at 0
+  riskUsd: number; // valueUsd − safeUsd
+  noHistory: boolean;
+}
+
+export interface Readiness {
+  totalUsd: number;
+  safeUsd: number;
+  needUsd: number; // what the goal still needs, in USD
+  coverageToday: number | null; // 0..∞ (1 = fully covered); null if the goal needs nothing
+  coverageBadWeek: number | null;
+  holdings: HoldingRisk[]; // by value, largest first
+  biggestRisks: HoldingRisk[]; // up to 3, by riskUsd
+  lockInUsdc: number; // suggested deposit: what the goal needs, capped at the wallet's value
+}
+
+export function assessReadiness(holdings: PricedHolding[], needUsd: number, usdPerUsdc = 1): Readiness {
+  const rows: HoldingRisk[] = holdings.map((h) => {
+    const vol = weeklyVol(h.history);
+    const weeklyDrop = vol === null ? 1 : vol;
+    const safeUsd = h.valueUsd * Math.max(0, 1 - weeklyDrop);
+    return { mint: h.mint, symbol: h.symbol, valueUsd: h.valueUsd, weeklyDrop, safeUsd, riskUsd: h.valueUsd - safeUsd, noHistory: vol === null };
+  });
+  rows.sort((a, b) => b.valueUsd - a.valueUsd);
+  const totalUsd = rows.reduce((s, r) => s + r.valueUsd, 0);
+  const safeUsd = rows.reduce((s, r) => s + r.safeUsd, 0);
+  const need = Math.max(0, needUsd);
+  const lockInUsd = Math.min(need, totalUsd);
+  return {
+    totalUsd,
+    safeUsd,
+    needUsd: need,
+    coverageToday: need > 0 ? totalUsd / need : null,
+    coverageBadWeek: need > 0 ? safeUsd / need : null,
+    holdings: rows,
+    biggestRisks: rows.filter((r) => r.riskUsd > 0.005).sort((a, b) => b.riskUsd - a.riskUsd).slice(0, 3),
+    lockInUsdc: Math.floor((lockInUsd / usdPerUsdc) * 100) / 100,
+  };
+}
+
+export interface StressInput {
+  holdings: Pick<PricedHolding, "amount" | "history" | "valueUsd">[];
+  ngnHistory: RatePoint[]; // NGN per USDC, ascending (we treat 1 USDC ≈ 1 USD for past days)
+  mode: GoalMode;
+  remainingUsdc: number; // what the goal still needs today
+  now?: number;
+  days?: number;
+}
+
+export interface StressDay {
+  ts: number;
+  wallet: number; // coverage (1 = 100%) if today's holdings had been held that day
+  usdc: number; // coverage if today's total value had been held in USDC instead
+}
+
+export interface StressResult {
+  series: StressDay[];
+  worstWallet: StressDay;
+  worstUsdc: StressDay;
+}
+
+/**
+ * Day-by-day coverage of this goal by the wallet's CURRENT holdings over the last `days`,
+ * vs the same total value held in USDC. Values are in naira:
+ *  - "dollar" goals cost remainingUsdc × that day's NGN/USDC rate (the price follows the dollar);
+ *  - "naira" goals cost a fixed naira amount (today's naira value of what's still needed).
+ * Days before a token's first price use its first price (backfilled).
+ */
+export function stressTest(p: StressInput): StressResult | null {
+  if (!(p.remainingUsdc > 0) || p.holdings.length === 0 || p.ngnHistory.length === 0) return null;
+  const now = p.now ?? Date.now();
+  const days = p.days ?? 90;
+  const spotRate = rateAt(p.ngnHistory, now);
+  const fixedNeedNgn = p.remainingUsdc * spotRate;
+  const totalUsdToday = p.holdings.reduce((s, h) => s + h.valueUsd, 0);
+  const priced = p.holdings
+    .map((h) => ({ amount: h.amount, closes: dailyCloses(h.history) }))
+    .filter((h) => h.closes.length > 0);
+  if (priced.length === 0) return null;
+
+  const today = Math.floor(now / DAY) * DAY;
+  const series: StressDay[] = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const ts = today - i * DAY;
+    const rate = rateAt(p.ngnHistory, ts);
+    const needNgn = p.mode === "dollar" ? p.remainingUsdc * rate : fixedNeedNgn;
+    const walletUsd = priced.reduce((s, h) => s + h.amount * rateAt(h.closes, ts), 0);
+    series.push({ ts, wallet: (walletUsd * rate) / needNgn, usdc: (totalUsdToday * rate) / needNgn });
+  }
+  const min = (k: "wallet" | "usdc") => series.reduce((a, b) => (b[k] < a[k] ? b : a));
+  return { series, worstWallet: min("wallet"), worstUsdc: min("usdc") };
+}

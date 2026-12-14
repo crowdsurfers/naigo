@@ -4,31 +4,7 @@ import { NextResponse } from "next/server";
 
 export const revalidate = 300; // cache for 5 minutes
 
-type Plan = "pro" | "demo";
-const ENDPOINTS: Record<Plan, { base: string; header: string }> = {
-  pro: { base: "https://pro-api.coingecko.com/api/v3", header: "x-cg-pro-api-key" },
-  demo: { base: "https://api.coingecko.com/api/v3", header: "x-cg-demo-api-key" },
-};
-// COINGECKO_PLAN=pro (Analyst key) or demo. If pro is set but CoinGecko says the key is a
-// Demo key (error_code 10011), switch to the demo root, since that key can never work on pro.
-let plan: Plan = process.env.COINGECKO_PLAN === "demo" ? "demo" : "pro";
-
-async function cg(path: string): Promise<any> {
-  const key = process.env.COINGECKO_API_KEY;
-  if (!key) throw new Error("COINGECKO_API_KEY is not set — copy .env.example to .env.local");
-  const used = plan;
-  const { base, header } = ENDPOINTS[used];
-  const res = await fetch(`${base}${path}`, { headers: { [header]: key, accept: "application/json" }, next: { revalidate } });
-  if (!res.ok) {
-    const body = await res.text();
-    if (used === "pro" && body.includes("10011")) {
-      plan = "demo";
-      return cg(path);
-    }
-    throw new Error(`CoinGecko ${path.split("?")[0]} → HTTP ${res.status}: ${body.slice(0, 200)}`);
-  }
-  return res.json();
-}
+import { cg } from "@/lib/coingecko";
 
 export async function GET() {
   try {
