@@ -10,6 +10,9 @@ const ENDPOINTS: Record<Plan, { base: string; header: string }> = {
 let plan: Plan = process.env.COINGECKO_PLAN === "demo" ? "demo" : "pro";
 let proConfirmed = false; // true once a call on the pro root has succeeded
 
+/** Which root the last successful call used: "pro" only once a pro call has succeeded. Non-secret. */
+export const activePlan = (): Plan | "unconfirmed" => (plan === "demo" ? "demo" : proConfirmed ? "pro" : "unconfirmed");
+
 /** Max addresses per /onchain/networks/{network}/tokens/multi call: Demo 30, Analyst+ 50.
  *  Uses 30 until a pro call has succeeded, so a mislabelled Demo key never gets a 50-address batch. */
 export const multiBatchSize = () => (plan === "pro" && proConfirmed ? 50 : 30);

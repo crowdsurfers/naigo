@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 
 export const revalidate = 300; // cache for 5 minutes
 
-import { cg } from "@/lib/coingecko";
+import { activePlan, cg } from "@/lib/coingecko";
 
 export async function GET() {
   try {
@@ -17,7 +17,7 @@ export async function GET() {
     // Use the live spot as the final point so plans use the freshest rate
     const live = spot?.["usd-coin"]?.ngn;
     if (live) history.push([Date.now(), live]);
-    return NextResponse.json({ history, spot, source: "CoinGecko API", fetchedAt: Date.now() });
+    return NextResponse.json({ history, spot, source: "CoinGecko API", plan: activePlan(), fetchedAt: Date.now() });
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 502 });
   }
