@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assessReadiness, dailyCloses, stressTest, weeklyVol, type PricePoint, type PricedHolding } from "./readiness.ts";
+import { assessReadiness, dailyCloses, fmtPct, stressMessage, stressTest, weeklyVol, type PricePoint, type PricedHolding } from "./readiness.ts";
 import type { RatePoint } from "./rates.ts";
 
 const DAY = 86_400_000;
@@ -90,4 +90,30 @@ test("stress test: naira goal — USDC line moves with the naira rate", () => {
   assert.ok(Math.abs(r.series[89].usdc - 1) < 1e-9);
   assert.ok(Math.abs(r.worstUsdc.usdc - 0.8) < 1e-9);
   assert.equal(stressTest({ holdings: [], ngnHistory: ngn, mode: "naira", remainingUsdc: 100, now }), null);
+});
+
+test("fmtPct: one decimal under 10%, never shows a non-zero value as 0%", () => {
+  assert.equal(fmtPct(0), "0%");
+  assert.equal(fmtPct(0.003), "0.3%");
+  assert.equal(fmtPct(0.0004), "<0.1%");
+  assert.equal(fmtPct(0.05), "5%");
+  assert.equal(fmtPct(0.0567), "5.7%");
+  assert.equal(fmtPct(0.674), "67%");
+  assert.equal(fmtPct(1.5), "150%");
+  assert.equal(fmtPct(-0.003), "−0.3%");
+  assert.equal(fmtPct(-0.0004), "<0.1%");
+});
+
+test("stressMessage: too small, all stablecoins, otherwise the worst day", () => {
+  const vol = series(91, (i) => (i % 2 ? 1.1 : 1));
+  const worst = () => "WORST";
+  const fakeStress = { series: [], worstWallet: { ts: 0, wallet: 0.5, usdc: 1 }, worstUsdc: { ts: 0, wallet: 0.5, usdc: 1 } };
+  const tiny = assessReadiness([holding({ valueUsd: 0.5, history: vol })], 100);
+  assert.equal(stressMessage(tiny, fakeStress, worst)?.kind, "too-small");
+  const stable = assessReadiness([holding({ valueUsd: 96 }), holding({ mint: "X", valueUsd: 4, history: vol })], 100);
+  assert.ok(Math.abs(stable.stableShare - 0.96) < 1e-9);
+  assert.equal(stressMessage(stable, fakeStress, worst)?.kind, "stable");
+  const mixed = assessReadiness([holding({ valueUsd: 50 }), holding({ mint: "X", valueUsd: 50, history: vol })], 100);
+  assert.deepEqual(stressMessage(mixed, fakeStress, worst), { kind: "worst-day", text: "WORST" });
+  assert.equal(stressMessage(assessReadiness([holding({})], 0), fakeStress, worst), null);
 });

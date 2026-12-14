@@ -54,8 +54,23 @@ export interface HoldingRisk {
   noHistory: boolean;
 }
 
+/** Percent for people: one decimal below 10%, whole numbers above; a non-zero value never shows as 0%. */
+export function fmtPct(x: number): string {
+  const v = x * 100;
+  if (v === 0) return "0%";
+  const a = Math.abs(v);
+  const sign = v < 0 ? "−" : "";
+  if (a < 0.1) return "<0.1%";
+  if (a < 10) return `${sign}${a.toFixed(1).replace(/\.0$/, "")}%`;
+  return `${sign}${Math.round(a)}%`;
+}
+
+/** A holding whose weekly 1σ move is under 1% behaves like a stablecoin. */
+export const STABLE_WEEKLY_DROP = 0.01;
+
 export interface Readiness {
   totalUsd: number;
+  stableShare: number; // 0..1 of totalUsd held in stablecoin-like holdings
   safeUsd: number;
   needUsd: number; // what the goal still needs, in USD
   coverageToday: number | null; // 0..∞ (1 = fully covered); null if the goal needs nothing
@@ -77,8 +92,10 @@ export function assessReadiness(holdings: PricedHolding[], needUsd: number, usdP
   const safeUsd = rows.reduce((s, r) => s + r.safeUsd, 0);
   const need = Math.max(0, needUsd);
   const lockInUsd = Math.min(need, totalUsd);
+  const stableUsd = rows.filter((r) => !r.noHistory && r.weeklyDrop < STABLE_WEEKLY_DROP).reduce((s, r) => s + r.valueUsd, 0);
   return {
     totalUsd,
+    stableShare: totalUsd > 0 ? stableUsd / totalUsd : 0,
     safeUsd,
     needUsd: need,
     coverageToday: need > 0 ? totalUsd / need : null,
@@ -140,4 +157,18 @@ export function stressTest(p: StressInput): StressResult | null {
   }
   const min = (k: "wallet" | "usdc") => series.reduce((a, b) => (b[k] < a[k] ? b : a));
   return { series, worstWallet: min("wallet"), worstUsdc: min("usdc") };
+}
+
+export type StressMessage =
+  | { kind: "too-small"; text: string }
+  | { kind: "stable"; text: string }
+  | { kind: "worst-day"; text: string };
+
+/** Which sentence to show above the stress test, so the worst-day line only appears when it means something. */
+export function stressMessage(r: Readiness, stress: StressResult | null, worstDaySentence: (s: StressResult) => string): StressMessage | null {
+  if (r.coverageToday === null) return null;
+  if (r.coverageToday < 0.01) return { kind: "too-small", text: "This wallet is too small to stress-test against this goal." };
+  if (r.stableShare >= 0.95) return { kind: "stable", text: "This wallet is almost all stablecoins, so a bad week barely changes it." };
+  if (!stress) return null;
+  return { kind: "worst-day", text: worstDaySentence(stress) };
 }

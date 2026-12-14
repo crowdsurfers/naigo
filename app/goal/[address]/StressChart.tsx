@@ -2,7 +2,7 @@
 // 90-day goal stress test: coverage of this goal by the wallet's current holdings, day by day,
 // vs the same value held in USDC. Plain SVG; colours validated for the dark card (dataviz skill).
 import { useEffect, useRef, useState } from "react";
-import type { StressResult } from "@/lib/readiness";
+import { fmtPct, type StressResult } from "@/lib/readiness";
 
 const C_WALLET = "#338ced"; // categorical slot 1 (dark)
 const C_USDC = "#e76624"; // categorical slot 2 (dark)
@@ -10,7 +10,7 @@ const H = 230;
 const M = { top: 12, right: 74, bottom: 26, left: 44 };
 
 const day = (ts: number) => new Date(ts).toLocaleDateString("en-NG", { day: "numeric", month: "short", timeZone: "UTC" });
-const pct = (x: number) => `${Math.round(x * 100)}%`;
+const pct = fmtPct;
 
 export function stressSentence(r: StressResult) {
   return `On ${day(r.worstWallet.ts)} your wallet covered only ${pct(r.worstWallet.wallet)}; in USDC it never fell below ${pct(r.worstUsdc.usdc)}.`;

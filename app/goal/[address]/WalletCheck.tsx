@@ -5,7 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey } from "@solana/web3.js";
 import { fmt, type GoalMode, type RatePoint } from "@/lib/rates";
-import { assessReadiness, stressTest, type PricedHolding } from "@/lib/readiness";
+import { assessReadiness, fmtPct as pct, stressMessage, stressTest, type PricedHolding } from "@/lib/readiness";
+import { CLUSTER } from "@/lib/config";
 import StressChart, { stressSentence } from "./StressChart";
 
 interface Excluded {
@@ -23,7 +24,6 @@ interface CheckData {
 }
 
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
-const pct = (x: number) => `${Math.round(x * 100)}%`;
 
 export default function WalletCheck({
   remainingUsdc,
@@ -90,6 +90,7 @@ export default function WalletCheck({
     () => (data ? stressTest({ holdings: data.holdings, ngnHistory, mode, remainingUsdc, days: 90 }) : null),
     [data, ngnHistory, mode, remainingUsdc],
   );
+  const stressMsg = r ? stressMessage(r, stress, stressSentence) : null;
 
   const excludedByReason = useMemo(() => {
     const m = new Map<string, Excluded[]>();
@@ -100,9 +101,9 @@ export default function WalletCheck({
   return (
     <section className="card" id="wallet-check">
       <h2>Check a wallet against this goal</h2>
+      <p className="small"><span className="pill">Reads this wallet on Solana mainnet (read-only)</span></p>
       <p className="muted small">
-        Reads any Solana wallet&apos;s <b>mainnet</b> balances (read-only, nothing is signed) and asks: could these holdings
-        pay for what this goal still needs — today, and after a bad week?
+        Nothing is signed. Could this wallet&apos;s holdings pay for what this goal still needs, today and after a bad week?
       </p>
       <div className="row">
         <input className="grow" value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Paste any Solana wallet address" spellCheck={false} />
@@ -122,14 +123,15 @@ export default function WalletCheck({
             <>
               <div className="stats">
                 <div className="stat">
-                  <span className="muted small">Covered today</span>
-                  <b className={r.coverageToday >= 1 ? "good" : undefined}>{pct(r.coverageToday)}</b>
-                  <span className="muted tiny">{ngn(r.totalUsd)} of {ngn(r.needUsd)} still needed</span>
+                  <span className="muted small">Today</span>
+                  <span className="small">Wallet value: {ngn(r.totalUsd)} · Goal still needs: {ngn(r.needUsd)}</span>
+                  <b className={r.coverageToday >= 1 ? "good" : undefined}>{pct(r.coverageToday)} covered</b>
                 </div>
                 <div className="stat">
-                  <span className="muted small">Covered after a bad week</span>
-                  <b className={r.coverageBadWeek! >= 1 ? "good" : "bad"}>{pct(r.coverageBadWeek!)}</b>
-                  <span className="muted tiny">{ngn(r.safeUsd)} if every holding has a 1-in-6 bad week</span>
+                  <span className="muted small">After a bad week</span>
+                  <span className="small">Wallet value: {ngn(r.safeUsd)} · Goal still needs: {ngn(r.needUsd)}</span>
+                  <b className={r.coverageBadWeek! >= 1 ? "good" : "bad"}>{pct(r.coverageBadWeek!)} covered</b>
+                  <span className="muted tiny">if every holding has a 1-in-6 bad week</span>
                 </div>
               </div>
               <p className="small">
@@ -143,7 +145,7 @@ export default function WalletCheck({
                 {r.biggestRisks.length > 0 && (
                   <> Most of the risk is in{" "}
                     {r.biggestRisks.map((x, i) => (
-                      <span key={x.mint}>{i > 0 && (i === r.biggestRisks.length - 1 ? " and " : ", ")}<b>{x.symbol}</b> ({x.noHistory ? "too new to judge" : `−${pct(x.weeklyDrop)} in a bad week`})</span>
+                      <span key={x.mint}>{i > 0 && (i === r.biggestRisks.length - 1 ? " and " : ", ")}<b>{x.symbol}</b> ({x.noHistory ? "too new to judge" : `${pct(-x.weeklyDrop)} in a bad week`})</span>
                     ))}.
                   </>
                 )}
@@ -160,7 +162,7 @@ export default function WalletCheck({
                 <tr key={h.mint}>
                   <td>{h.symbol}</td>
                   <td>{ngnShort(h.valueUsd)}</td>
-                  <td className={h.weeklyDrop > 0.15 ? "bad" : "muted"}>{h.noHistory ? "no history" : h.weeklyDrop < 0.005 ? "<1%" : `−${pct(h.weeklyDrop)}`}</td>
+                  <td className={h.weeklyDrop > 0.15 ? "bad" : "muted"}>{h.noHistory ? "no history" : pct(-h.weeklyDrop)}</td>
                   <td>{ngnShort(h.safeUsd)}</td>
                 </tr>
               ))}
@@ -185,24 +187,35 @@ export default function WalletCheck({
             </details>
           )}
 
-          {stress && (
+          {stressMsg && (
             <div className="check">
               <h3>Goal stress test: the last 90 days</h3>
-              <p className="small">
-                What share of this goal would the wallet&apos;s <b>current</b> holdings have covered on each of the last 90 days,
-                compared with the same total value kept in USDC?
-              </p>
-              <p className="nudge">{stressSentence(stress)}</p>
-              <StressChart result={stress} />
+              {stressMsg.kind !== "too-small" && (
+                <p className="small">
+                  What share of this goal would the wallet&apos;s <b>current</b> holdings have covered on each of the last 90 days,
+                  compared with the same total value kept in USDC?
+                </p>
+              )}
+              <p className="nudge">{stressMsg.text}</p>
+              {stress && stressMsg.kind !== "too-small" && <StressChart result={stress} />}
             </div>
           )}
 
           {r.lockInUsdc > 0 && (
             <div className="action">
-              <button onClick={() => onLockIn(r.lockInUsdc)}>Lock it in: move {fmt(r.lockInUsdc, 2)} USDC into this goal</button>
-              <span className="muted tiny">
-                Opens the deposit form below with this amount. You&apos;ll need that much USDC in the connected wallet.
-              </span>
+              {CLUSTER === "devnet" ? (
+                <>
+                  <button onClick={() => onLockIn(r.lockInUsdc)}>Lock it in (devnet test): move {fmt(r.lockInUsdc, 2)} test USDC into this goal</button>
+                  <span className="muted tiny">The check reads real mainnet holdings; this deposit uses devnet test money.</span>
+                </>
+              ) : (
+                <>
+                  <button onClick={() => onLockIn(r.lockInUsdc)}>Lock it in: move {fmt(r.lockInUsdc, 2)} USDC into this goal</button>
+                  <span className="muted tiny">
+                    Opens the deposit form below with this amount. You&apos;ll need that much USDC in the connected wallet.
+                  </span>
+                </>
+              )}
             </div>
           )}
           <p className="muted tiny">
