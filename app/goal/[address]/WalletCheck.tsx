@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey } from "@solana/web3.js";
 import { fmt, type GoalMode, type RatePoint } from "@/lib/rates";
-import { assessReadiness, fmtPct as pct, stressMessage, stressTest, type PricedHolding } from "@/lib/readiness";
+import { assessReadiness, fmtCoverage, fmtPct as pct, stressMessage, stressTest, type PricedHolding } from "@/lib/readiness";
 import { CLUSTER } from "@/lib/config";
 import StressChart, { stressSentence } from "./StressChart";
 
@@ -21,8 +21,11 @@ interface CheckData {
   holdings: PricedHolding[];
   excluded: Excluded[];
   fetchedAt: number;
+  note?: string | null;
+  missingHistory?: number;
 }
 
+const CLIENT_TIMEOUT_MS = 25_000; // server gives up at ~18 s; this is the backstop
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
 export default function WalletCheck({
@@ -48,6 +51,7 @@ export default function WalletCheck({
   const [err, setErr] = useState<string | null>(null);
   const [data, setData] = useState<CheckData | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [stage, setStage] = useState<string | null>(null);
 
   useEffect(() => {
     if (publicKey && !addr) setAddr(publicKey.toBase58());
@@ -66,15 +70,44 @@ export default function WalletCheck({
     setBusy(true);
     setErr(null);
     setData(null);
+    setStage("Starting…");
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), CLIENT_TIMEOUT_MS);
     try {
-      const res = await fetch(`/api/wallet-check?address=${encodeURIComponent(a)}`);
-      const j = await res.json();
-      if (!res.ok) throw new Error(j.error ?? `Check failed (${res.status})`);
-      setData(j);
+      const res = await fetch(`/api/wallet-check?address=${encodeURIComponent(a)}`, { signal: ctrl.signal });
+      if (!res.ok || !res.body) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j.error ?? `Check failed (${res.status})`);
+      }
+      // newline-delimited JSON: progress lines, then a result or an error
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      let done = false;
+      while (!done) {
+        const chunk = await reader.read();
+        done = chunk.done;
+        buf += dec.decode(chunk.value ?? new Uint8Array(), { stream: !done });
+        const lines = buf.split("\n");
+        buf = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const m = JSON.parse(line);
+          if (m.type === "progress") setStage(m.stage);
+          else if (m.type === "error") throw new Error(m.error);
+          else if (m.type === "result") setData(m);
+        }
+      }
     } catch (e) {
-      setErr((e as Error).message);
+      setErr(
+        (e as Error).name === "AbortError"
+          ? "The check took longer than 20 seconds and was stopped. Try again — results are cached, so a second try is usually quick."
+          : (e as Error).message,
+      );
     } finally {
+      clearTimeout(timer);
       setBusy(false);
+      setStage(null);
     }
   }
 
@@ -112,11 +145,17 @@ export default function WalletCheck({
           <button className="ghost" onClick={() => { setAddr(publicKey.toBase58()); check(publicKey.toBase58()); }}>Use my wallet</button>
         )}
       </div>
-      {busy && <p className="muted small">Reading balances and pricing tokens… big wallets can take ~10 seconds.</p>}
+      {busy && <p className="muted small" aria-live="polite">{stage ?? "Checking…"} <span className="tiny">(up to 20 seconds)</span></p>}
       {err && <p className="error">{err}</p>}
 
       {data && r && (
         <div className="check">
+          {data.note && <p className="muted small">{data.note}</p>}
+          {!!data.missingHistory && (
+            <p className="muted tiny">
+              Price history for {data.missingHistory} holding{data.missingHistory === 1 ? "" : "s"} didn&apos;t load in time; counted as 0 after a bad week.
+            </p>
+          )}
           {r.coverageToday === null ? (
             <p>This goal is already fully funded — nothing more needed.</p>
           ) : (
@@ -125,12 +164,12 @@ export default function WalletCheck({
                 <div className="stat">
                   <span className="muted small">Today</span>
                   <span className="small">Wallet value: {ngn(r.totalUsd)} · Goal still needs: {ngn(r.needUsd)}</span>
-                  <b className={r.coverageToday >= 1 ? "good" : undefined}>{pct(r.coverageToday)} covered</b>
+                  <b className={r.coverageToday >= 1 ? "good" : undefined}>{fmtCoverage(r.coverageToday).text}</b>
                 </div>
                 <div className="stat">
                   <span className="muted small">After a bad week</span>
                   <span className="small">Wallet value: {ngn(r.safeUsd)} · Goal still needs: {ngn(r.needUsd)}</span>
-                  <b className={r.coverageBadWeek! >= 1 ? "good" : "bad"}>{pct(r.coverageBadWeek!)} covered</b>
+                  <b className={r.coverageBadWeek! >= 1 ? "good" : "bad"}>{fmtCoverage(r.coverageBadWeek!).text}</b>
                   <span className="muted tiny">if every holding has a 1-in-6 bad week</span>
                 </div>
               </div>
@@ -150,6 +189,11 @@ export default function WalletCheck({
                   </>
                 )}
               </p>
+              {r.concentration && (
+                <p className="nudge small">
+                  <b>{r.concentration.symbol}</b> is {pct(r.concentration.share)} of this wallet — one bad week in a single token moves your whole goal.
+                </p>
+              )}
             </>
           )}
 
@@ -190,14 +234,14 @@ export default function WalletCheck({
           {stressMsg && (
             <div className="check">
               <h3>Goal stress test: the last 90 days</h3>
-              {stressMsg.kind !== "too-small" && (
+              {stressMsg.kind !== "too-small" && stressMsg.kind !== "always-covered" && (
                 <p className="small">
                   What share of this goal would the wallet&apos;s <b>current</b> holdings have covered on each of the last 90 days,
                   compared with the same total value kept in USDC?
                 </p>
               )}
               <p className="nudge">{stressMsg.text}</p>
-              {stress && stressMsg.kind !== "too-small" && <StressChart result={stress} />}
+              {stress && stressMsg.kind !== "too-small" && stressMsg.kind !== "always-covered" && <StressChart result={stress} />}
             </div>
           )}
 

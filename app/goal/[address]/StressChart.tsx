@@ -2,12 +2,12 @@
 // 90-day goal stress test: coverage of this goal by the wallet's current holdings, day by day,
 // vs the same value held in USDC. Plain SVG; colours validated for the dark card (dataviz skill).
 import { useEffect, useRef, useState } from "react";
-import { fmtPct, type StressResult } from "@/lib/readiness";
+import { fmtPct, niceTicks, type StressResult } from "@/lib/readiness";
 
 const C_WALLET = "#338ced"; // categorical slot 1 (dark)
 const C_USDC = "#e76624"; // categorical slot 2 (dark)
 const H = 230;
-const M = { top: 12, right: 74, bottom: 26, left: 44 };
+const M0 = { top: 14, right: 74, bottom: 26 };
 
 const day = (ts: number) => new Date(ts).toLocaleDateString("en-NG", { day: "numeric", month: "short", timeZone: "UTC" });
 const pct = fmtPct;
@@ -30,17 +30,17 @@ export default function StressChart({ result }: { result: StressResult }) {
   }, []);
 
   const s = result.series;
+  const maxV = Math.max(1.1, ...s.map((d) => Math.max(d.wallet, d.usdc))) * 1.05;
+  // ~4 recessive gridlines at round percentages, whatever the scale
+  const ticks = niceTicks(maxV);
+  // left margin fits the widest tick label (~6.5 px per character at 11 px)
+  const M = { ...M0, left: 12 + Math.ceil(Math.max(...ticks.map((v) => fmtPct(v).length)) * 6.5) };
   const iw = w - M.left - M.right;
   const ih = H - M.top - M.bottom;
-  const maxV = Math.max(1.1, ...s.map((d) => Math.max(d.wallet, d.usdc))) * 1.05;
   const x = (i: number) => M.left + (s.length === 1 ? 0 : (i / (s.length - 1)) * iw);
   const y = (v: number) => M.top + ih - (v / maxV) * ih;
   const path = (k: "wallet" | "usdc") => s.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(d[k]).toFixed(1)}`).join("");
 
-  // ~4 recessive gridlines at round percentages
-  const step = maxV > 4 ? 1 : maxV > 2 ? 0.5 : 0.25;
-  const ticks: number[] = [];
-  for (let v = 0; v <= maxV; v += step) ticks.push(v);
   const n = s.length - 1;
   const xTicks = iw < 320 ? [0, Math.floor(n / 2), n] : [0, Math.floor(n / 3), Math.floor((2 * n) / 3), n];
 

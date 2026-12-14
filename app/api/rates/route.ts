@@ -9,8 +9,8 @@ import { activePlan, cg } from "@/lib/coingecko";
 export async function GET() {
   try {
     const [chart, spot] = await Promise.all([
-      cg("/coins/usd-coin/market_chart?vs_currency=ngn&days=365&interval=daily"),
-      cg("/simple/price?ids=usd-coin,tether,solana&vs_currencies=ngn,usd&include_24hr_change=true&include_last_updated_at=true"),
+      cg("/coins/usd-coin/market_chart?vs_currency=ngn&days=365&interval=daily", { timeoutMs: 12_000 }),
+      cg("/simple/price?ids=usd-coin,tether,solana&vs_currencies=ngn,usd&include_24hr_change=true&include_last_updated_at=true", { timeoutMs: 12_000 }),
     ]);
     const history: [number, number][] = (chart.prices ?? []).filter((p: [number, number]) => p[1] > 0);
     if (history.length < 30) throw new Error("CoinGecko returned too little NGN history");

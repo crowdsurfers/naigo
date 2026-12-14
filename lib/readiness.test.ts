@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assessReadiness, dailyCloses, fmtPct, stressMessage, stressTest, weeklyVol, type PricePoint, type PricedHolding } from "./readiness.ts";
+import { assessReadiness, dailyCloses, fmtCoverage, fmtPct, niceTicks, stressMessage, stressTest, weeklyVol, type PricePoint, type PricedHolding } from "./readiness.ts";
 import type { RatePoint } from "./rates.ts";
 
 const DAY = 86_400_000;
@@ -116,4 +116,31 @@ test("stressMessage: too small, all stablecoins, otherwise the worst day", () =>
   const mixed = assessReadiness([holding({ valueUsd: 50 }), holding({ mint: "X", valueUsd: 50, history: vol })], 100);
   assert.deepEqual(stressMessage(mixed, fakeStress, worst), { kind: "worst-day", text: "WORST" });
   assert.equal(stressMessage(assessReadiness([holding({})], 0), fakeStress, worst), null);
+});
+
+test("fmtCoverage: never a giant percentage above 100%", () => {
+  assert.deepEqual(fmtCoverage(465.23), { full: true, text: "✓ Fully covered — 465× the goal" });
+  assert.deepEqual(fmtCoverage(4.66), { full: true, text: "✓ Fully covered — 4.7× the goal" });
+  assert.deepEqual(fmtCoverage(1), { full: true, text: "✓ Fully covered — 1× the goal" });
+  assert.deepEqual(fmtCoverage(0.003), { full: false, text: "0.3% covered" });
+});
+
+test("niceTicks: ~4 round ticks whatever the scale", () => {
+  assert.deepEqual(niceTicks(1.5), [0, 0.5, 1, 1.5]);
+  assert.deepEqual(niceTicks(465), [0, 200, 400]);
+  assert.ok(niceTicks(46523).length <= 6);
+});
+
+test("concentration: one volatile token over half the wallet is flagged; stablecoins aren't", () => {
+  const vol = series(91, (i) => (i % 2 ? 1.1 : 1));
+  const conc = assessReadiness([holding({ mint: "MEME", symbol: "MEME", valueUsd: 80, history: vol }), holding({ valueUsd: 20 })], 100);
+  assert.equal(conc.concentration?.symbol, "MEME");
+  assert.ok(Math.abs(conc.concentration!.share - 0.8) < 1e-9);
+  assert.equal(assessReadiness([holding({ valueUsd: 80 }), holding({ mint: "X", valueUsd: 20, history: vol })], 100).concentration, null);
+});
+
+test("stressMessage: covered all 90 days on both lines", () => {
+  const r = assessReadiness([holding({ mint: "X", valueUsd: 500, history: series(91, (i) => (i % 2 ? 1.1 : 1)) })], 100);
+  const s = { series: Array(90).fill(null), worstWallet: { ts: 0, wallet: 3, usdc: 5 }, worstUsdc: { ts: 0, wallet: 3, usdc: 5 } };
+  assert.deepEqual(stressMessage(r, s as never, () => "W"), { kind: "always-covered", text: "Your wallet covered the whole goal on every one of the last 90 days." });
 });

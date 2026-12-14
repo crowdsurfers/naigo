@@ -65,12 +65,33 @@ export function fmtPct(x: number): string {
   return `${sign}${Math.round(a)}%`;
 }
 
+/** Coverage for people: "✓ Fully covered — 4.7× the goal" at 100%+, otherwise "37% covered". */
+export function fmtCoverage(x: number): { full: boolean; text: string } {
+  if (x >= 1) {
+    const mult = x < 10 ? x.toFixed(1).replace(/\.0$/, "") : Math.round(x).toLocaleString("en-US");
+    return { full: true, text: `✓ Fully covered — ${mult}× the goal` };
+  }
+  return { full: false, text: `${fmtPct(x)} covered` };
+}
+
+/** "Nice" axis ticks (steps of 1, 2, 2.5 or 5 × 10ⁿ), about `target` of them from 0 to max. */
+export function niceTicks(max: number, target = 4): number[] {
+  if (!(max > 0)) return [0];
+  const raw = max / target;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((st) => st >= raw)!;
+  const ticks: number[] = [];
+  for (let v = 0; v <= max + step * 1e-9; v += step) ticks.push(Number(v.toPrecision(12)));
+  return ticks;
+}
+
 /** A holding whose weekly 1σ move is under 1% behaves like a stablecoin. */
 export const STABLE_WEEKLY_DROP = 0.01;
 
 export interface Readiness {
   totalUsd: number;
   stableShare: number; // 0..1 of totalUsd held in stablecoin-like holdings
+  concentration: { symbol: string; share: number } | null; // one non-stablecoin is >50% of the wallet
   safeUsd: number;
   needUsd: number; // what the goal still needs, in USD
   coverageToday: number | null; // 0..∞ (1 = fully covered); null if the goal needs nothing
@@ -93,9 +114,12 @@ export function assessReadiness(holdings: PricedHolding[], needUsd: number, usdP
   const need = Math.max(0, needUsd);
   const lockInUsd = Math.min(need, totalUsd);
   const stableUsd = rows.filter((r) => !r.noHistory && r.weeklyDrop < STABLE_WEEKLY_DROP).reduce((s, r) => s + r.valueUsd, 0);
+  const biggestVolatile = rows.find((r) => r.noHistory || r.weeklyDrop >= STABLE_WEEKLY_DROP); // rows are by value
+  const concShare = biggestVolatile && totalUsd > 0 ? biggestVolatile.valueUsd / totalUsd : 0;
   return {
     totalUsd,
     stableShare: totalUsd > 0 ? stableUsd / totalUsd : 0,
+    concentration: biggestVolatile && concShare > 0.5 ? { symbol: biggestVolatile.symbol, share: concShare } : null,
     safeUsd,
     needUsd: need,
     coverageToday: need > 0 ? totalUsd / need : null,
@@ -161,6 +185,7 @@ export function stressTest(p: StressInput): StressResult | null {
 
 export type StressMessage =
   | { kind: "too-small"; text: string }
+  | { kind: "always-covered"; text: string }
   | { kind: "stable"; text: string }
   | { kind: "worst-day"; text: string };
 
@@ -168,6 +193,9 @@ export type StressMessage =
 export function stressMessage(r: Readiness, stress: StressResult | null, worstDaySentence: (s: StressResult) => string): StressMessage | null {
   if (r.coverageToday === null) return null;
   if (r.coverageToday < 0.01) return { kind: "too-small", text: "This wallet is too small to stress-test against this goal." };
+  if (stress && stress.worstWallet.wallet >= 1 && stress.worstUsdc.usdc >= 1) {
+    return { kind: "always-covered", text: `Your wallet covered the whole goal on every one of the last ${stress.series.length} days.` };
+  }
   if (r.stableShare >= 0.95) return { kind: "stable", text: "This wallet is almost all stablecoins, so a bad week barely changes it." };
   if (!stress) return null;
   return { kind: "worst-day", text: worstDaySentence(stress) };

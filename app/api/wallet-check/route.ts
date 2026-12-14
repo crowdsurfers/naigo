@@ -7,15 +7,17 @@
 //   GET /coins/{id}/market_chart?vs_currency=usd&days=90&interval=daily          (listed coins)
 //   GET /onchain/networks/solana/pools/{pool}/ohlcv/day?limit=91&currency=usd&token={mint}  (others)
 import { NextRequest, NextResponse } from "next/server";
-import { Connection, LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
+import { LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
 import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
-import { cg, multiBatchSize, ttlCache } from "@/lib/coingecko";
+import { cg, CgTimeout, multiBatchSize, ttlCache } from "@/lib/coingecko";
 import type { PricePoint, PricedHolding } from "@/lib/readiness";
 
 const MAINNET_RPC =
   process.env.MAINNET_RPC_URL || process.env.NEXT_PUBLIC_MAINNET_RPC_URL || "https://api.mainnet-beta.solana.com";
 const WSOL = "So11111111111111111111111111111111111111112";
-const MAX_MINTS_PRICED = 300; // ≤10 pricing calls on Demo (≤6 on Analyst), however spammy the wallet
+const MAX_OTHER_MINTS = 150; // after SOL + known majors; ≤6 pricing calls on Demo, ≤4 on Analyst
+const DEADLINE_MS = 18_000; // the whole check finishes or fails within ~20 s
+const RPC_TIMEOUT_MS = 12_000;
 // Priced first, so spam-heavy wallets never push real holdings past the cap.
 const PRIORITY = [
   WSOL,
@@ -43,6 +45,7 @@ interface TokenInfo {
   liquidityUsd: number;
   coinId: string | null;
   pool: string | null;
+  decimals: number | null;
 }
 export interface Excluded {
   mint: string;
@@ -69,25 +72,50 @@ function allowIp(ip: string) {
 // RPC URLs can carry an API key: never let one leak into an error message.
 const scrub = (m: string) => m.split(MAINNET_RPC).join("<mainnet RPC>").replace(/api[-_]?key=[^&\s"]+/gi, "api-key=***");
 
-async function readBalances(owner: PublicKey) {
-  const conn = new Connection(MAINNET_RPC, "confirmed");
-  const [lamports, classic, t22] = await Promise.all([
-    conn.getBalance(owner),
-    conn.getParsedTokenAccountsByOwner(owner, { programId: TOKEN_PROGRAM_ID }),
-    conn.getParsedTokenAccountsByOwner(owner, { programId: TOKEN_2022_PROGRAM_ID }),
-  ]);
-  const amounts = new Map<string, number>();
-  for (const a of [...classic.value, ...t22.value]) {
-    const info = a.account.data.parsed?.info;
-    const amt = Number(info?.tokenAmount?.uiAmountString ?? 0);
-    if (info?.mint && amt > 0) amounts.set(info.mint, (amounts.get(info.mint) ?? 0) + amt);
-  }
-  const sol = lamports / LAMPORTS_PER_SOL;
-  if (sol > 0) amounts.set(WSOL, (amounts.get(WSOL) ?? 0) + sol); // native SOL priced as wrapped SOL
-  return { amounts, sol };
+// Raw JSON-RPC with a timeout. Token accounts are fetched as base64 with dataSlice 0..72
+// (mint 32 B, owner 32 B, amount u64 LE), which keeps exchange-sized wallets fast.
+async function rpc<T>(method: string, params: unknown[]): Promise<T> {
+  const res = await fetch(MAINNET_RPC, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`RPC ${method} HTTP ${res.status}`);
+  const j = await res.json();
+  if (j.error) throw new Error(`RPC ${method}: ${j.error.message ?? JSON.stringify(j.error)}`);
+  return j.result as T;
 }
 
-async function tokenInfo(mints: string[]): Promise<Map<string, TokenInfo | null>> {
+type SlicedAccounts = { value: { account: { data: [string, string] } }[] };
+
+async function readBalances(owner: PublicKey) {
+  const o = owner.toBase58();
+  const sliced = (programId: PublicKey) =>
+    rpc<SlicedAccounts>("getTokenAccountsByOwner", [
+      o,
+      { programId: programId.toBase58() },
+      { encoding: "base64", dataSlice: { offset: 0, length: 72 }, commitment: "confirmed" },
+    ]);
+  const [bal, classic, t22] = await Promise.all([
+    rpc<{ value: number }>("getBalance", [o, { commitment: "confirmed" }]),
+    sliced(TOKEN_PROGRAM_ID),
+    sliced(TOKEN_2022_PROGRAM_ID),
+  ]);
+  const raw = new Map<string, bigint>(); // mint → raw amount (decimals applied later, from CoinGecko)
+  for (const a of [...classic.value, ...t22.value]) {
+    const b = Buffer.from(a.account.data[0], "base64");
+    if (b.length < 72) continue;
+    const amt = b.readBigUInt64LE(64);
+    if (amt === BigInt(0)) continue; // zero balances ignored
+    const mint = new PublicKey(b.subarray(0, 32)).toBase58();
+    raw.set(mint, (raw.get(mint) ?? BigInt(0)) + amt);
+  }
+  return { raw, sol: bal.value / LAMPORTS_PER_SOL, accounts: classic.value.length + t22.value.length };
+}
+
+async function tokenInfo(mints: string[], deadline: number): Promise<Map<string, TokenInfo | null>> {
   const out = new Map<string, TokenInfo | null>();
   const todo: string[] = [];
   for (const m of mints) {
@@ -100,7 +128,7 @@ async function tokenInfo(mints: string[]): Promise<Map<string, TokenInfo | null>
   for (let i = 0; i < todo.length; i += size) batches.push(todo.slice(i, i + size));
   await Promise.all(
     batches.map(async (batch) => {
-      const j = await cg(`/onchain/networks/solana/tokens/multi/${batch.join(",")}?include=top_pools`, 300);
+      const j = await cg(`/onchain/networks/solana/tokens/multi/${batch.join(",")}?include=top_pools`, { revalidate: 300, timeoutMs: 8000, deadline });
       const found = new Set<string>();
       for (const d of j?.data ?? []) {
         const a = d.attributes ?? {};
@@ -112,6 +140,7 @@ async function tokenInfo(mints: string[]): Promise<Map<string, TokenInfo | null>
           liquidityUsd: Number(a.total_reserve_in_usd ?? 0),
           coinId: a.coingecko_coin_id ?? null,
           pool: pool ? pool.replace(/^solana_/, "") : null,
+          decimals: Number.isInteger(a.decimals) ? a.decimals : null,
         };
         found.add(a.address);
         out.set(a.address, info);
@@ -123,31 +152,128 @@ async function tokenInfo(mints: string[]): Promise<Map<string, TokenInfo | null>
   return out;
 }
 
-async function history(mint: string, info: TokenInfo): Promise<PricePoint[]> {
+async function history(mint: string, info: TokenInfo, deadline: number): Promise<PricePoint[]> {
   const cached = historyCache.get(mint);
   if (cached) return cached;
   let points: PricePoint[] = [];
+  const opts = { revalidate: 21600, timeoutMs: 8000, deadline };
   try {
     if (info.coinId) {
-      const j = await cg(`/coins/${encodeURIComponent(info.coinId)}/market_chart?vs_currency=usd&days=90&interval=daily`, 21600);
+      const j = await cg(`/coins/${encodeURIComponent(info.coinId)}/market_chart?vs_currency=usd&days=90&interval=daily`, opts);
       points = (j?.prices ?? []).filter((p: PricePoint) => p[1] > 0);
     }
     if (points.length === 0 && info.pool) {
-      const j = await cg(
-        `/onchain/networks/solana/pools/${info.pool}/ohlcv/day?aggregate=1&limit=91&currency=usd&token=${mint}`,
-        21600,
-      );
+      const j = await cg(`/onchain/networks/solana/pools/${info.pool}/ohlcv/day?aggregate=1&limit=91&currency=usd&token=${mint}`, opts);
       points = (j?.data?.attributes?.ohlcv_list ?? [])
         .map((r: number[]) => [r[0] * 1000, Number(r[4])] as PricePoint)
         .filter((p: PricePoint) => p[1] > 0);
     }
   } catch (e) {
-    console.error(`wallet-check history ${mint}:`, (e as Error).message.slice(0, 200));
+    if (!(e instanceof CgTimeout)) console.error(`wallet-check history ${mint}:`, (e as Error).message.slice(0, 200));
   }
   if (points.length) historyCache.set(mint, points);
   return points;
 }
 
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0, ms)));
+
+async function runCheck(owner: PublicKey, progress: (stage: string) => void) {
+  const t0 = Date.now();
+  const deadline = t0 + DEADLINE_MS;
+  const key = owner.toBase58();
+
+  progress("Reading wallet…");
+  let balances: Awaited<ReturnType<typeof readBalances>>;
+  try {
+    balances = await readBalances(owner);
+  } catch (e) {
+    const m = (e as Error).message;
+    console.error("wallet-check rpc error:", (e as Error).name, scrub(m).slice(0, 300), `after ${Date.now() - t0}ms`);
+    throw new Error(/abort|timeout/i.test(m) ? "The mainnet RPC took too long to read this wallet. Try again in a moment." : `Couldn't read that wallet on mainnet: ${scrub(m).slice(0, 200)}`);
+  }
+  const tRpc = Date.now();
+
+  const excluded: Excluded[] = [];
+  const rank = (m: string) => (PRIORITY.includes(m) ? PRIORITY.indexOf(m) : PRIORITY.length);
+  const rawAll: [string, bigint | null][] = [...balances.raw.entries()];
+  if (balances.sol > 0 && !balances.raw.has(WSOL)) rawAll.push([WSOL, null]);
+  const all = rawAll.sort((a, b) => rank(a[0]) - rank(b[0]));
+  // ui amount once decimals are known; native SOL (+ any wrapped SOL) is added for WSOL
+  const uiAmount = (mint: string, r: bigint | null, decimals: number | null) =>
+    (r === null || decimals === null ? 0 : Number(r) / 10 ** decimals) + (mint === WSOL ? balances.sol : 0);
+  const majors = all.filter(([m]) => PRIORITY.includes(m));
+  const others = all.filter(([m]) => !PRIORITY.includes(m));
+  const toPrice = [...majors, ...others.slice(0, MAX_OTHER_MINTS)];
+  for (const [mint] of others.slice(MAX_OTHER_MINTS)) {
+    excluded.push({ mint, symbol: null, amount: 0, valueUsd: null, reason: "not checked (large wallet)" });
+  }
+  const note =
+    all.length > toPrice.length ? `Large wallet: checked ${toPrice.length} of ${all.length} tokens — SOL and major tokens first.` : null;
+
+  progress(`Pricing ${toPrice.length} token${toPrice.length === 1 ? "" : "s"}…`);
+  let infos: Map<string, TokenInfo | null>;
+  try {
+    infos = await tokenInfo(toPrice.map(([m]) => m), deadline);
+  } catch (e) {
+    throw new Error(e instanceof CgTimeout ? "Pricing took too long. Try again in a moment." : `Pricing failed: ${(e as Error).message.slice(0, 200)}`);
+  }
+  const tPrice = Date.now();
+
+  const candidates: (Omit<PricedHolding, "history"> & { info: TokenInfo })[] = [];
+  for (const [mint, r] of toPrice) {
+    const info = infos.get(mint) ?? null;
+    const amount = uiAmount(mint, r, mint === WSOL ? (info?.decimals ?? 9) : info?.decimals ?? null);
+    const symbol = mint === WSOL ? "SOL" : info?.symbol ?? null;
+    if (!info || info.priceUsd === null) {
+      excluded.push({ mint, symbol, amount, valueUsd: null, reason: "no price on CoinGecko" });
+      continue;
+    }
+    const valueUsd = amount * info.priceUsd;
+    if (info.liquidityUsd < MIN_LIQUIDITY_USD) {
+      excluded.push({ mint, symbol, amount, valueUsd, reason: `low liquidity (under $${MIN_LIQUIDITY_USD.toLocaleString()})` });
+    } else if (valueUsd > info.liquidityUsd / 2) {
+      excluded.push({ mint, symbol, amount, valueUsd, reason: "too large to sell at this price (over half the token's liquidity)" });
+    } else if (valueUsd < MIN_VALUE_USD) {
+      excluded.push({ mint, symbol, amount, valueUsd, reason: "dust (under $0.01)" });
+    } else {
+      candidates.push({ mint, symbol: symbol ?? "?", name: mint === WSOL ? "Solana" : info.name, amount, priceUsd: info.priceUsd, valueUsd, info });
+    }
+  }
+  candidates.sort((a, b) => b.valueUsd - a.valueUsd);
+  for (const c of candidates.slice(MAX_HOLDINGS)) {
+    excluded.push({ mint: c.mint, symbol: c.symbol, amount: c.amount, valueUsd: c.valueUsd, reason: "outside your 30 largest holdings" });
+  }
+  const top = candidates.slice(0, MAX_HOLDINGS);
+
+  progress(`Loading 90-day price history for ${top.length} holding${top.length === 1 ? "" : "s"}…`);
+  // Whatever history hasn't arrived by the deadline is left empty (counted as "no history").
+  const histories: (PricePoint[] | undefined)[] = new Array(top.length);
+  const jobs = top.map((c, i) => history(c.mint, c.info, deadline).then((h) => { histories[i] = h; }));
+  await Promise.race([Promise.allSettled(jobs), sleep(deadline - Date.now())]);
+  const missingHistory = histories.filter((h) => h === undefined).length;
+  const holdings: PricedHolding[] = top.map(({ info, ...h }, i) => ({ ...h, history: histories[i] ?? [] }));
+  const tEnd = Date.now();
+
+  console.log(
+    `wallet-check ${key.slice(0, 4)}… accounts=${balances.accounts} tokens=${all.length} priced=${toPrice.length} holdings=${top.length} ` +
+      `rpc=${tRpc - t0}ms pricing=${tPrice - tRpc}ms history=${tEnd - tPrice}ms missingHistory=${missingHistory}`,
+  );
+  return {
+    address: key,
+    network: "mainnet-beta",
+    sol: balances.sol,
+    holdings,
+    excluded,
+    note,
+    missingHistory,
+    tokensTotal: all.length,
+    source: "CoinGecko API",
+    fetchedAt: Date.now(),
+    tookMs: tEnd - t0,
+  };
+}
+
+// Streams newline-delimited JSON: {"type":"progress","stage":…} lines, then one {"type":"result"} or {"type":"error"}.
 export async function GET(req: NextRequest) {
   let owner: PublicKey;
   try {
@@ -157,68 +283,27 @@ export async function GET(req: NextRequest) {
   }
   const key = owner.toBase58();
   const hit = resultCache.get(key);
-  if (hit) return NextResponse.json({ ...hit, cached: true });
-
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
-  if (!allowIp(ip)) return NextResponse.json({ error: "Too many checks — wait a minute and try again." }, { status: 429 });
+  if (!hit && !allowIp(ip)) return NextResponse.json({ error: "Too many checks — wait a minute and try again." }, { status: 429 });
 
-  let balances: Awaited<ReturnType<typeof readBalances>>;
-  try {
-    balances = await readBalances(owner);
-  } catch (e) {
-    return NextResponse.json({ error: `Couldn't read that wallet on mainnet: ${scrub((e as Error).message).slice(0, 200)}` }, { status: 502 });
-  }
-
-  try {
-    const excluded: Excluded[] = [];
-    const rank = (m: string) => (PRIORITY.includes(m) ? PRIORITY.indexOf(m) : PRIORITY.length);
-    const all = [...balances.amounts.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
-    const toPrice = all.slice(0, MAX_MINTS_PRICED);
-    for (const [mint, amount] of all.slice(MAX_MINTS_PRICED)) {
-      excluded.push({ mint, symbol: null, amount, valueUsd: null, reason: "not checked (too many tokens)" });
-    }
-    const infos = await tokenInfo(toPrice.map(([m]) => m));
-
-    const candidates: (Omit<PricedHolding, "history"> & { info: TokenInfo })[] = [];
-    for (const [mint, amount] of toPrice) {
-      const info = infos.get(mint) ?? null;
-      const symbol = mint === WSOL ? "SOL" : info?.symbol ?? null;
-      if (!info || info.priceUsd === null) {
-        excluded.push({ mint, symbol, amount, valueUsd: null, reason: "no price on CoinGecko" });
-        continue;
+  const enc = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (o: object) => controller.enqueue(enc.encode(JSON.stringify(o) + "\n"));
+      try {
+        if (hit) {
+          send({ type: "result", ...hit, cached: true });
+        } else {
+          const result = await runCheck(owner, (stage) => send({ type: "progress", stage }));
+          resultCache.set(key, result);
+          send({ type: "result", ...result });
+        }
+      } catch (e) {
+        send({ type: "error", error: (e as Error).message });
+      } finally {
+        controller.close();
       }
-      const valueUsd = amount * info.priceUsd;
-      if (info.liquidityUsd < MIN_LIQUIDITY_USD) {
-        excluded.push({ mint, symbol, amount, valueUsd, reason: `low liquidity (under $${MIN_LIQUIDITY_USD.toLocaleString()})` });
-      } else if (valueUsd > info.liquidityUsd / 2) {
-        excluded.push({ mint, symbol, amount, valueUsd, reason: "too large to sell at this price (over half the token's liquidity)" });
-      } else if (valueUsd < MIN_VALUE_USD) {
-        excluded.push({ mint, symbol, amount, valueUsd, reason: "dust (under $0.01)" });
-      } else {
-        candidates.push({ mint, symbol: symbol ?? "?", name: mint === WSOL ? "Solana" : info.name, amount, priceUsd: info.priceUsd, valueUsd, info });
-      }
-    }
-    candidates.sort((a, b) => b.valueUsd - a.valueUsd);
-    for (const c of candidates.slice(MAX_HOLDINGS)) {
-      excluded.push({ mint: c.mint, symbol: c.symbol, amount: c.amount, valueUsd: c.valueUsd, reason: "outside your 30 largest holdings" });
-    }
-    const top = candidates.slice(0, MAX_HOLDINGS);
-    const holdings: PricedHolding[] = await Promise.all(
-      top.map(async ({ info, ...h }) => ({ ...h, history: await history(h.mint, info) })),
-    );
-
-    const result = {
-      address: key,
-      network: "mainnet-beta",
-      sol: balances.sol,
-      holdings,
-      excluded,
-      source: "CoinGecko API",
-      fetchedAt: Date.now(),
-    };
-    resultCache.set(key, result);
-    return NextResponse.json(result);
-  } catch (e) {
-    return NextResponse.json({ error: `Pricing failed: ${(e as Error).message.slice(0, 200)}` }, { status: 502 });
-  }
+    },
+  });
+  return new Response(stream, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" } });
 }
