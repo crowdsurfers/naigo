@@ -73,6 +73,17 @@ async function withBlockhash(conn: Connection, tx: Transaction, feePayer: Public
   return tx;
 }
 
+/** Wait for confirmation until the tx's blockhash expires, instead of a fixed timeout. */
+export async function confirmTx(conn: Connection, signature: string, tx: Transaction) {
+  if (!tx.recentBlockhash || tx.lastValidBlockHeight == null) throw new Error("Transaction has no blockhash");
+  const res = await conn.confirmTransaction(
+    { signature, blockhash: tx.recentBlockhash, lastValidBlockHeight: tx.lastValidBlockHeight },
+    "confirmed",
+  );
+  if (res.value.err) throw new Error(`Transaction failed: ${JSON.stringify(res.value.err)}`);
+  return res;
+}
+
 export async function buildCreateGoalTx(conn: Connection, owner: PublicKey, meta: Omit<GoalMeta, "app" | "v">) {
   const seed = "ng" + Math.random().toString(36).slice(2, 12); // ≤ 32 chars
   const goal = await PublicKey.createWithSeed(owner, seed, TOKEN_PROGRAM_ID);

@@ -6,7 +6,7 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import QRCode from "qrcode";
 import { useRates } from "@/lib/useRates";
 import { buildPlan, fmt, nairaProtected, rateAt } from "@/lib/rates";
-import { buildDepositTx, buildWithdrawTx, fetchActivity, fetchGoal, type Activity, type Goal } from "@/lib/goals";
+import { buildDepositTx, buildWithdrawTx, confirmTx, fetchActivity, fetchGoal, type Activity, type Goal } from "@/lib/goals";
 import { explorerAddr, explorerTx } from "@/lib/config";
 import { Progress, WalletButton } from "../../ui";
 
@@ -144,7 +144,7 @@ function Contribute({ goal, spot, suggestedUsdc, onDone }: { goal: Goal; spot: n
     try {
       const tx = await buildDepositTx(connection, publicKey, new PublicKey(goal.address), usdc, note);
       const sig = await sendTransaction(tx, connection);
-      await connection.confirmTransaction(sig, "confirmed");
+      await confirmTx(connection, sig, tx);
       setMsg(<>Sent {fmt(usdc, 2)} USDC. <a href={explorerTx(sig)} target="_blank" rel="noreferrer">View transaction</a></>);
       onDone();
     } catch (e) {
@@ -208,7 +208,7 @@ function Withdraw({ goal, onDone }: { goal: Goal; onDone: () => void }) {
     try {
       const tx = await buildWithdrawTx(connection, publicKey, new PublicKey(goal.address), usdc, all);
       const sig = await sendTransaction(tx, connection);
-      await connection.confirmTransaction(sig, "confirmed");
+      await confirmTx(connection, sig, tx);
       setMsg(<>Done. <a href={explorerTx(sig)} target="_blank" rel="noreferrer">View transaction</a></>);
       if (all) window.location.href = "/";
       else onDone();

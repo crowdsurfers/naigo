@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useRates } from "@/lib/useRates";
 import { buildPlan, changeOver, fmt, type GoalMode } from "@/lib/rates";
-import { buildCreateGoalTx, fetchGoalsForOwner, type Goal } from "@/lib/goals";
+import { buildCreateGoalTx, confirmTx, fetchGoalsForOwner, type Goal } from "@/lib/goals";
 import { explorerTx } from "@/lib/config";
 import { Progress, WalletButton } from "./ui";
 
@@ -119,7 +119,7 @@ function NewGoal({ spot, onCreated, send }: { spot: number; onCreated: () => voi
         rate: spot,
       });
       const sig = await send(tx, connection);
-      await connection.confirmTransaction(sig, "confirmed");
+      await confirmTx(connection, sig, tx);
       setMsg(<>Goal created. <a href={explorerTx(sig)} target="_blank" rel="noreferrer">View transaction</a></>);
       setName(""); setTarget(""); setDue("");
       onCreated();
