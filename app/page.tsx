@@ -6,7 +6,7 @@ import { useRates } from "@/lib/useRates";
 import { buildPlan, changeOver, fmt, type GoalMode } from "@/lib/rates";
 import { buildCreateGoalTx, confirmTx, fetchGoalsForOwner, type Goal } from "@/lib/goals";
 import { explorerTx } from "@/lib/config";
-import { Progress, WalletButton } from "./ui";
+import { FaucetButton, Progress, WalletButton } from "./ui";
 
 export default function Home() {
   const { data: rates, error: rateError } = useRates();
@@ -64,6 +64,7 @@ export default function Home() {
               <h2>Your goals</h2>
               <button className="ghost" onClick={load}>Refresh</button>
             </div>
+            <FaucetButton />
             {loadErr && <p className="error">{loadErr}</p>}
             {goals === null && !loadErr && <p className="muted">Reading your goals from the chain…</p>}
             {goals?.length === 0 && <p className="muted">No goals yet. Create one below.</p>}

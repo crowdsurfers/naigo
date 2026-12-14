@@ -38,8 +38,9 @@ npm run dev                  # http://localhost:3000
 npm test                     # unit tests for the planning maths
 ```
 
-- **Devnet** (default): get free devnet USDC at https://faucet.circle.com and devnet SOL at https://faucet.solana.com. Set your wallet to devnet.
-- **Mainnet**: set `NEXT_PUBLIC_SOLANA_CLUSTER=mainnet-beta`, and preferably `NEXT_PUBLIC_RPC_URL` to a Helius or other RPC, because public RPCs rate-limit.
+- **Devnet** (default): the app uses its own **Test USDC** token (6 decimals) with a built-in faucet. Connect a devnet wallet and press "Get 50 test USDC" (max 3 per wallet per hour). It's devnet test money, not real. Get devnet SOL for fees at https://faucet.solana.com.
+  - One-time setup: run `node --experimental-strip-types scripts/create-test-usdc.ts`, send the printed mint-authority address ~0.5 devnet SOL, then run it again. It writes `NEXT_PUBLIC_USDC_MINT` and `TEST_MINT_AUTHORITY_SECRET` to `.secrets/env-lines.txt` (gitignored). Copy them into `.env.local`.
+- **Mainnet**: set `NEXT_PUBLIC_SOLANA_CLUSTER=mainnet-beta` and leave `NEXT_PUBLIC_USDC_MINT` unset (or set it to Circle's USDC, `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`) so goals use real USDC. Don't set `TEST_MINT_AUTHORITY_SECRET`: the faucet returns 403 on mainnet. Preferably set `NEXT_PUBLIC_RPC_URL` to a Helius or other RPC, because public RPCs rate-limit.
 - The Solana Pay QR needs a public HTTPS URL. Deploy to Vercel, setting the same env vars there, before scanning with a phone.
 
 ## Project layout
@@ -49,6 +50,8 @@ lib/rates.ts        planning maths (drift, volatility, weekly plan, value protec
 lib/goals.ts        on-chain goal vaults: create, deposit, withdraw, read from chain
 app/api/rates       CoinGecko proxy
 app/api/pay         Solana Pay transaction request
+app/api/faucet      devnet-only Test USDC faucet
+scripts/            one-time devnet setup (create the Test USDC mint)
 app/page.tsx        dashboard and new-goal form
 app/goal/[address]  goal page: plan, contribute (wallet, QR, WhatsApp), withdraw, activity
 ```

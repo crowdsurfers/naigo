@@ -8,7 +8,7 @@ import { useRates } from "@/lib/useRates";
 import { buildPlan, fmt, nairaProtected, rateAt } from "@/lib/rates";
 import { buildDepositTx, buildWithdrawTx, confirmTx, fetchActivity, fetchGoal, type Activity, type Goal } from "@/lib/goals";
 import { explorerAddr, explorerTx } from "@/lib/config";
-import { Progress, WalletButton } from "../../ui";
+import { FaucetButton, Progress, WalletButton } from "../../ui";
 
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
@@ -180,6 +180,7 @@ function Contribute({ goal, spot, suggestedUsdc, onDone }: { goal: Goal; spot: n
             <WalletButton />
           )}
           {msg && <p>{msg}</p>}
+          <FaucetButton />
           <div className="row">
             <a className="ghost button" href={`https://wa.me/?text=${encodeURIComponent(share)}`} target="_blank" rel="noreferrer">Share on WhatsApp</a>
             <button className="ghost" onClick={() => navigator.clipboard.writeText(pageUrl)}>Copy link</button>
