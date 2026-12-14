@@ -145,7 +145,7 @@ function Contribute({ goal, spot, suggestedUsdc, onDone }: { goal: Goal; spot: n
       const tx = await buildDepositTx(connection, publicKey, new PublicKey(goal.address), usdc, note);
       const sig = await sendTransaction(tx, connection);
       await confirmTx(connection, sig, tx);
-      setMsg(<>Sent {fmt(usdc, 2)} USDC. <a href={explorerTx(sig)} target="_blank" rel="noreferrer">View transaction</a></>);
+      setMsg(<>{fmt(usdc, 2)} USDC moved to “{goal.meta.name}”. <a href={explorerTx(sig)} target="_blank" rel="noreferrer">View transaction</a></>);
       onDone();
     } catch (e) {
       setMsg(<span className="error">{(e as Error).message}</span>);
@@ -170,7 +170,12 @@ function Contribute({ goal, spot, suggestedUsdc, onDone }: { goal: Goal; spot: n
             <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="From Aunty Bisi" maxLength={80} />
           </label>
           {publicKey ? (
-            <button disabled={busy || !(usdc > 0)} onClick={send}>{busy ? "Confirm in your wallet…" : `Send ${fmt(usdc, 2)} USDC`}</button>
+            <div className="action">
+              <button disabled={busy || !(usdc > 0)} onClick={send}>
+                {busy ? "Confirm in your wallet…" : `Move ${fmt(usdc, 2)} USDC from your wallet → this goal`}
+              </button>
+              <span className="muted tiny">From: {short(publicKey.toBase58())} · To: {goal.meta.name}</span>
+            </div>
           ) : (
             <WalletButton />
           )}
@@ -197,6 +202,8 @@ function Withdraw({ goal, onDone }: { goal: Goal; onDone: () => void }) {
   const [amt, setAmt] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<React.ReactNode>(null);
+  const [closed, setClosed] = useState(false);
+  const amtNum = Number(amt);
 
   async function run(all: boolean) {
     if (!publicKey) return;
@@ -209,9 +216,15 @@ function Withdraw({ goal, onDone }: { goal: Goal; onDone: () => void }) {
       const tx = await buildWithdrawTx(connection, publicKey, new PublicKey(goal.address), usdc, all);
       const sig = await sendTransaction(tx, connection);
       await confirmTx(connection, sig, tx);
-      setMsg(<>Done. <a href={explorerTx(sig)} target="_blank" rel="noreferrer">View transaction</a></>);
-      if (all) window.location.href = "/";
-      else onDone();
+      setMsg(
+        <>
+          {fmt(usdc, 2)} USDC moved to your wallet ({short(publicKey.toBase58())}){all && " and the goal is closed"}.{" "}
+          <a href={explorerTx(sig)} target="_blank" rel="noreferrer">View transaction</a>
+          {all && <> · <a href="/">Back to your goals</a></>}
+        </>,
+      );
+      if (all) setClosed(true);
+      else { setAmt(""); onDone(); }
     } catch (e) {
       setMsg(<span className="error">{(e as Error).message}</span>);
     } finally {
@@ -221,13 +234,17 @@ function Withdraw({ goal, onDone }: { goal: Goal; onDone: () => void }) {
 
   return (
     <section className="card">
-      <h2>Withdraw</h2>
+      <h2>Withdraw to your wallet</h2>
       <p className="muted small">Only your wallet can move money out of this goal.</p>
-      <div className="row">
-        <input value={amt} onChange={(e) => setAmt(e.target.value)} placeholder="USDC amount" inputMode="decimal" />
-        <button disabled={busy} onClick={() => run(false)}>Withdraw</button>
-        <button className="ghost" disabled={busy} onClick={() => run(true)}>Withdraw all &amp; close goal</button>
-      </div>
+      {!closed && (
+        <div className="row">
+          <input value={amt} onChange={(e) => setAmt(e.target.value)} placeholder="USDC amount" inputMode="decimal" />
+          <button disabled={busy} onClick={() => run(false)}>
+            {amtNum > 0 ? `Withdraw ${fmt(amtNum, 2)} USDC → your wallet` : "Withdraw USDC → your wallet"}
+          </button>
+          <button className="ghost" disabled={busy} onClick={() => run(true)}>Withdraw all &amp; close goal → your wallet</button>
+        </div>
+      )}
       {msg && <p>{msg}</p>}
     </section>
   );

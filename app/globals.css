@@ -59,3 +59,4 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .activity li { display: grid; grid-template-columns: 130px 1fr auto; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); align-items: center; }
 @media (max-width: 560px) { .activity li { grid-template-columns: 1fr; gap: 2px; } .hero h1 { font-size: 1.6rem; } }
 .wallet-adapter-button-trigger { background: var(--green) !important; color: #04120a !important; border-radius: 10px !important; height: 42px !important; font-family: inherit !important; }
+.action { display: flex; flex-direction: column; gap: .25rem; }
