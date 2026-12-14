@@ -121,16 +121,36 @@ function memosOf(tx: ParsedTransactionWithMeta): string[] {
     .map((ix) => String((ix as { parsed: unknown }).parsed));
 }
 
-async function fetchMeta(conn: Connection, goal: PublicKey): Promise<{ meta: GoalMeta; createdTs: number } | null> {
+function isGoalMeta(m: any): m is GoalMeta {
+  return (
+    m?.app === APP_TAG &&
+    typeof m.name === "string" &&
+    (m.mode === "dollar" || m.mode === "naira") &&
+    Number.isFinite(m.targetNgn) &&
+    Number.isFinite(m.due) &&
+    Number.isFinite(m.rate) &&
+    m.rate > 0
+  );
+}
+
+async function fetchMeta(
+  conn: Connection,
+  goal: PublicKey,
+  owner: string,
+): Promise<{ meta: GoalMeta; createdTs: number } | null> {
   const sigs = await conn.getSignaturesForAddress(goal, { limit: 1000 });
   const oldest = sigs[sigs.length - 1];
   if (!oldest) return null;
   const tx = await conn.getParsedTransaction(oldest.signature, { maxSupportedTransactionVersion: 0 });
   if (!tx) return null;
+  // Anyone can open a USDC account with someone else as its owner and add our memo.
+  // A real goal's creation tx is signed by the owner (createAccountWithSeed base = owner).
+  const ownerSigned = tx.transaction.message.accountKeys.some((k) => k.signer && k.pubkey.toBase58() === owner);
+  if (!ownerSigned) return null;
   for (const memo of memosOf(tx)) {
     try {
       const m = JSON.parse(memo);
-      if (m.app === APP_TAG) return { meta: m as GoalMeta, createdTs: (tx.blockTime ?? 0) * 1000 };
+      if (isGoalMeta(m)) return { meta: m, createdTs: (tx.blockTime ?? 0) * 1000 };
     } catch {
       /* not our memo */
     }
@@ -145,7 +165,7 @@ export async function fetchGoal(conn: Connection, address: string): Promise<Goal
   if (!data || !("parsed" in data)) throw new Error("Goal not found on this network.");
   const parsed = data.parsed.info;
   if (parsed.mint !== USDC_MINT) throw new Error("That address is not a USDC goal.");
-  const m = await fetchMeta(conn, goal);
+  const m = await fetchMeta(conn, goal, parsed.owner);
   if (!m) throw new Error("That account was not created by this app.");
   return {
     address,
@@ -162,7 +182,7 @@ export async function fetchGoalsForOwner(conn: Connection, owner: PublicKey): Pr
   const candidates = res.value.filter((a) => a.pubkey.toBase58() !== ata);
   const goals: Goal[] = [];
   for (const a of candidates) {
-    const m = await fetchMeta(conn, a.pubkey);
+    const m = await fetchMeta(conn, a.pubkey, owner.toBase58());
     if (!m) continue;
     goals.push({
       address: a.pubkey.toBase58(),
