@@ -1,7 +1,10 @@
 node_modules
 .next
-.env
-.env.local
+# every env file (incl. Finder copies like ".env copy.example"), except the template
+.env*
+*.env
+.env copy*
+!.env.example
 *.tsbuildinfo
 next-env.d.ts
 
