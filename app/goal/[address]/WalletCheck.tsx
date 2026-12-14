@@ -7,6 +7,9 @@ import { PublicKey } from "@solana/web3.js";
 import { fmt, type GoalMode, type RatePoint } from "@/lib/rates";
 import { assessReadiness, fmtCoverage, fmtPct as pct, stressMessage, stressTest, type PricedHolding } from "@/lib/readiness";
 import { CLUSTER } from "@/lib/config";
+import { fmtMoney, fmtMoneyShort } from "@/lib/currencies";
+import type { AssetId } from "@/lib/assets";
+import { assetLabel } from "@/lib/goalText";
 import StressChart, { stressSentence } from "./StressChart";
 
 interface Excluded {
@@ -29,20 +32,26 @@ const CLIENT_TIMEOUT_MS = 25_000; // server gives up at ~18 s; this is the backs
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
 export default function WalletCheck({
-  remainingUsdc,
-  ngnPerUsdc,
-  usdPerUsdc,
-  ngnHistory,
+  remaining,
+  localPerAsset,
+  usdPerAsset,
+  assetHistory,
+  usdHistory,
+  cur,
+  asset,
   mode,
   onLockIn,
   autoCheck,
 }: {
-  remainingUsdc: number;
-  ngnPerUsdc: number;
-  usdPerUsdc: number;
-  ngnHistory: RatePoint[];
+  remaining: number; // what the goal still needs, in its stablecoin
+  localPerAsset: number; // today's local-currency price of 1 unit of the stablecoin
+  usdPerAsset: number; // today's USD price of 1 unit of the stablecoin
+  assetHistory: RatePoint[]; // local per asset, daily
+  usdHistory: RatePoint[]; // local per USD, daily
+  cur: string;
+  asset: AssetId;
   mode: GoalMode;
-  onLockIn: (usdc: number) => void;
+  onLockIn: (amount: number) => void;
   autoCheck?: string; // check this address as soon as the component mounts
 }) {
   const { publicKey } = useWallet();
@@ -111,19 +120,22 @@ export default function WalletCheck({
     }
   }
 
-  const ngnPerUsd = ngnPerUsdc / usdPerUsdc;
+  const localPerUsd = localPerAsset / usdPerAsset;
+  const sym = assetLabel(asset, CLUSTER);
   const r = useMemo(
-    () => (data ? assessReadiness(data.holdings, remainingUsdc * usdPerUsdc, usdPerUsdc) : null),
-    [data, remainingUsdc, usdPerUsdc],
+    () => (data ? assessReadiness(data.holdings, remaining * usdPerAsset, usdPerAsset) : null),
+    [data, remaining, usdPerAsset],
   );
-  const ngn = (usd: number) => `₦${fmt(usd * ngnPerUsd)}`;
-  const ngnShort = (usd: number) =>
-    `₦${(usd * ngnPerUsd).toLocaleString("en-NG", { notation: "compact", maximumFractionDigits: 1 })}`;
+  const ngn = (usd: number) => fmtMoney(cur, usd * localPerUsd);
+  const ngnShort = (usd: number) => fmtMoneyShort(cur, usd * localPerUsd);
   const stress = useMemo(
-    () => (data ? stressTest({ holdings: data.holdings, ngnHistory, mode, remainingUsdc, days: 90 }) : null),
-    [data, ngnHistory, mode, remainingUsdc],
+    () =>
+      data
+        ? stressTest({ holdings: data.holdings, assetHistory, usdHistory, assetUsd: usdPerAsset, mode, remaining, days: 90 })
+        : null,
+    [data, assetHistory, usdHistory, usdPerAsset, mode, remaining],
   );
-  const stressMsg = r ? stressMessage(r, stress, stressSentence) : null;
+  const stressMsg = r ? stressMessage(r, stress, (st) => stressSentence(st, asset)) : null;
 
   const excludedByReason = useMemo(() => {
     const m = new Map<string, Excluded[]>();
@@ -237,11 +249,11 @@ export default function WalletCheck({
               {stressMsg.kind !== "too-small" && stressMsg.kind !== "always-covered" && (
                 <p className="small">
                   What share of this goal would the wallet&apos;s <b>current</b> holdings have covered on each of the last 90 days,
-                  compared with the same total value kept in USDC?
+                  compared with the same total value kept in {asset}?
                 </p>
               )}
               <p className="nudge">{stressMsg.text}</p>
-              {stress && stressMsg.kind !== "too-small" && stressMsg.kind !== "always-covered" && <StressChart result={stress} />}
+              {stress && stressMsg.kind !== "too-small" && stressMsg.kind !== "always-covered" && <StressChart result={stress} asset={asset} />}
             </div>
           )}
 
@@ -249,14 +261,14 @@ export default function WalletCheck({
             <div className="action">
               {CLUSTER === "devnet" ? (
                 <>
-                  <button onClick={() => onLockIn(r.lockInUsdc)}>Lock it in (devnet test): move {fmt(r.lockInUsdc, 2)} test USDC into this goal</button>
+                  <button onClick={() => onLockIn(r.lockInUsdc)}>Lock it in (devnet test): move {fmt(r.lockInUsdc, 2)} test {asset} into this goal</button>
                   <span className="muted tiny">The check reads real mainnet holdings; this deposit uses devnet test money.</span>
                 </>
               ) : (
                 <>
-                  <button onClick={() => onLockIn(r.lockInUsdc)}>Lock it in: move {fmt(r.lockInUsdc, 2)} USDC into this goal</button>
+                  <button onClick={() => onLockIn(r.lockInUsdc)}>Lock it in: move {fmt(r.lockInUsdc, 2)} {sym} into this goal</button>
                   <span className="muted tiny">
-                    Opens the deposit form below with this amount. You&apos;ll need that much USDC in the connected wallet.
+                    Opens the deposit form below with this amount. You&apos;ll need that much {sym} in the connected wallet.
                   </span>
                 </>
               )}

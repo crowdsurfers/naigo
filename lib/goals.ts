@@ -23,34 +23,33 @@ import {
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
 import { Buffer } from "buffer";
-import { APP_TAG, USDC_DECIMALS, USDC_MINT } from "./config";
-import type { GoalMode } from "./rates";
+import { APP_TAG, CLUSTER, USDC_MINT } from "./config";
+import { assetsFor, type Asset, type AssetId } from "./assets";
+import { goalMemo, parseGoalMeta, type FullGoalMeta } from "./meta";
 
 export const MEMO_PROGRAM_ID = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
-export const usdcMint = () => new PublicKey(USDC_MINT);
+export type { FullGoalMeta as GoalMeta } from "./meta";
 
-export interface GoalMeta {
-  app: typeof APP_TAG;
-  v: 1;
-  name: string;
-  mode: GoalMode;
-  targetNgn: number;
-  due: number; // ms timestamp
-  rate: number; // NGN/USDC at creation (CoinGecko)
+/** Stablecoins offered on this cluster (devnet: Test USDC + Circle's devnet EURC; mainnet: USDC, EURC, USDT). */
+export const ASSETS: Asset[] = assetsFor(CLUSTER, USDC_MINT);
+export function assetById(id: AssetId): Asset | undefined {
+  return ASSETS.find((a) => a.id === id);
 }
+const assetByMint = (mint: string) => ASSETS.find((a) => a.mint === mint);
 
 export interface Goal {
   address: string;
   owner: string;
-  balanceUsdc: number;
-  meta: GoalMeta;
+  mint: string; // the goal's stablecoin mint
+  balance: number; // in the goal's asset (USDC / EURC / USDT)
+  meta: FullGoalMeta; // cur + asset filled in (old goals: ngn + USDC)
   createdTs: number;
 }
 
 export interface Activity {
   sig: string;
   ts: number;
-  usdc: number; // + deposit, - withdrawal
+  amount: number; // in the goal's asset: + deposit, − withdrawal
   from: string | null;
   note: string | null;
 }
@@ -63,7 +62,8 @@ function memoIx(signer: PublicKey, text: string) {
   });
 }
 
-const toRaw = (usdc: number) => BigInt(Math.round(usdc * 10 ** USDC_DECIMALS));
+const DECIMALS = 6; // USDC, EURC and USDT all use 6
+const toRaw = (amount: number) => BigInt(Math.round(amount * 10 ** DECIMALS));
 
 async function withBlockhash(conn: Connection, tx: Transaction, feePayer: PublicKey) {
   const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash("confirmed");
@@ -84,11 +84,16 @@ export async function confirmTx(conn: Connection, signature: string, tx: Transac
   return res;
 }
 
-export async function buildCreateGoalTx(conn: Connection, owner: PublicKey, meta: Omit<GoalMeta, "app" | "v">) {
+export async function buildCreateGoalTx(
+  conn: Connection,
+  owner: PublicKey,
+  meta: Omit<FullGoalMeta, "app" | "v">,
+) {
+  const asset = assetById(meta.asset);
+  if (!asset) throw new Error(`${meta.asset} isn't available on ${CLUSTER}.`);
   const seed = "ng" + Math.random().toString(36).slice(2, 12); // ≤ 32 chars
   const goal = await PublicKey.createWithSeed(owner, seed, TOKEN_PROGRAM_ID);
   const lamports = await conn.getMinimumBalanceForRentExemption(ACCOUNT_SIZE);
-  const full: GoalMeta = { app: APP_TAG, v: 1, ...meta, name: meta.name.slice(0, 60) };
   const tx = new Transaction().add(
     SystemProgram.createAccountWithSeed({
       fromPubkey: owner,
@@ -99,29 +104,42 @@ export async function buildCreateGoalTx(conn: Connection, owner: PublicKey, meta
       space: ACCOUNT_SIZE,
       programId: TOKEN_PROGRAM_ID,
     }),
-    createInitializeAccount3Instruction(goal, usdcMint(), owner),
-    memoIx(owner, JSON.stringify(full)),
+    createInitializeAccount3Instruction(goal, new PublicKey(asset.mint), owner),
+    memoIx(owner, goalMemo(meta)),
   );
   return { tx: await withBlockhash(conn, tx, owner), goal };
 }
 
-/** Anyone (owner or a relative) sends USDC from their wallet into a goal. */
-export async function buildDepositTx(conn: Connection, payer: PublicKey, goal: PublicKey, usdc: number, note?: string) {
-  const source = getAssociatedTokenAddressSync(usdcMint(), payer);
+/** Anyone (owner or a relative) sends the goal's stablecoin from their wallet into a goal. */
+export async function buildDepositTx(
+  conn: Connection,
+  payer: PublicKey,
+  goal: PublicKey,
+  mint: PublicKey,
+  amount: number,
+  note?: string,
+) {
+  const symbol = assetByMint(mint.toBase58())?.symbol ?? "token";
+  const source = getAssociatedTokenAddressSync(mint, payer);
   const info = await conn.getAccountInfo(source);
-  if (!info) throw new Error("This wallet has no USDC account yet. Get some USDC into it first.");
-  const tx = new Transaction().add(
-    createTransferCheckedInstruction(source, usdcMint(), goal, payer, toRaw(usdc), USDC_DECIMALS),
-  );
+  if (!info) throw new Error(`This wallet has no ${symbol} account yet. Get some ${symbol} into it first.`);
+  const tx = new Transaction().add(createTransferCheckedInstruction(source, mint, goal, payer, toRaw(amount), DECIMALS));
   if (note?.trim()) tx.add(memoIx(payer, `${APP_TAG}:${note.trim().slice(0, 80)}`));
   return withBlockhash(conn, tx, payer);
 }
 
-/** Owner moves USDC back to their main wallet. `close` also closes the goal and returns its rent. */
-export async function buildWithdrawTx(conn: Connection, owner: PublicKey, goal: PublicKey, usdc: number, close = false) {
-  const dest = getAssociatedTokenAddressSync(usdcMint(), owner);
-  const tx = new Transaction().add(createAssociatedTokenAccountIdempotentInstruction(owner, dest, owner, usdcMint()));
-  if (usdc > 0) tx.add(createTransferCheckedInstruction(goal, usdcMint(), dest, owner, toRaw(usdc), USDC_DECIMALS));
+/** Owner moves the stablecoin back to their main wallet. `close` also closes the goal and returns its rent. */
+export async function buildWithdrawTx(
+  conn: Connection,
+  owner: PublicKey,
+  goal: PublicKey,
+  mint: PublicKey,
+  amount: number,
+  close = false,
+) {
+  const dest = getAssociatedTokenAddressSync(mint, owner);
+  const tx = new Transaction().add(createAssociatedTokenAccountIdempotentInstruction(owner, dest, owner, mint));
+  if (amount > 0) tx.add(createTransferCheckedInstruction(goal, mint, dest, owner, toRaw(amount), DECIMALS));
   if (close) tx.add(createCloseAccountInstruction(goal, owner, owner));
   return withBlockhash(conn, tx, owner);
 }
@@ -132,39 +150,25 @@ function memosOf(tx: ParsedTransactionWithMeta): string[] {
     .map((ix) => String((ix as { parsed: unknown }).parsed));
 }
 
-function isGoalMeta(m: any): m is GoalMeta {
-  return (
-    m?.app === APP_TAG &&
-    typeof m.name === "string" &&
-    (m.mode === "dollar" || m.mode === "naira") &&
-    Number.isFinite(m.targetNgn) &&
-    Number.isFinite(m.due) &&
-    Number.isFinite(m.rate) &&
-    m.rate > 0
-  );
-}
-
 async function fetchMeta(
   conn: Connection,
   goal: PublicKey,
   owner: string,
-): Promise<{ meta: GoalMeta; createdTs: number } | null> {
+  mint: string,
+): Promise<{ meta: FullGoalMeta; createdTs: number } | null> {
   const sigs = await conn.getSignaturesForAddress(goal, { limit: 1000 });
   const oldest = sigs[sigs.length - 1];
   if (!oldest) return null;
   const tx = await conn.getParsedTransaction(oldest.signature, { maxSupportedTransactionVersion: 0 });
   if (!tx) return null;
-  // Anyone can open a USDC account with someone else as its owner and add our memo.
+  // Anyone can open a token account with someone else as its owner and add our memo.
   // A real goal's creation tx is signed by the owner (createAccountWithSeed base = owner).
   const ownerSigned = tx.transaction.message.accountKeys.some((k) => k.signer && k.pubkey.toBase58() === owner);
   if (!ownerSigned) return null;
   for (const memo of memosOf(tx)) {
-    try {
-      const m = JSON.parse(memo);
-      if (isGoalMeta(m)) return { meta: m, createdTs: (tx.blockTime ?? 0) * 1000 };
-    } catch {
-      /* not our memo */
-    }
+    const m = parseGoalMeta(memo);
+    // the memo's asset must match the account's actual mint
+    if (m && assetById(m.asset)?.mint === mint) return { meta: m, createdTs: (tx.blockTime ?? 0) * 1000 };
   }
   return null;
 }
@@ -175,30 +179,34 @@ export async function fetchGoal(conn: Connection, address: string): Promise<Goal
   const data = info.value?.data;
   if (!data || !("parsed" in data)) throw new Error("Goal not found on this network.");
   const parsed = data.parsed.info;
-  if (parsed.mint !== USDC_MINT) throw new Error("That address is not a USDC goal.");
-  const m = await fetchMeta(conn, goal, parsed.owner);
+  if (!assetByMint(parsed.mint)) throw new Error("That address is not a stablecoin goal on this network.");
+  const m = await fetchMeta(conn, goal, parsed.owner, parsed.mint);
   if (!m) throw new Error("That account was not created by this app.");
   return {
     address,
     owner: parsed.owner,
-    balanceUsdc: Number(parsed.tokenAmount.uiAmount ?? 0),
+    mint: parsed.mint,
+    balance: Number(parsed.tokenAmount.uiAmountString ?? parsed.tokenAmount.uiAmount ?? 0),
     meta: m.meta,
     createdTs: m.createdTs,
   };
 }
 
 export async function fetchGoalsForOwner(conn: Connection, owner: PublicKey): Promise<Goal[]> {
-  const ata = getAssociatedTokenAddressSync(usdcMint(), owner).toBase58();
-  const res = await conn.getParsedTokenAccountsByOwner(owner, { mint: usdcMint() });
-  const candidates = res.value.filter((a) => a.pubkey.toBase58() !== ata);
+  const res = await conn.getParsedTokenAccountsByOwner(owner, { programId: TOKEN_PROGRAM_ID });
+  // goal accounts: our stablecoin mints, but not the wallet's own associated (main) accounts
+  const atas = new Set(ASSETS.map((a) => getAssociatedTokenAddressSync(new PublicKey(a.mint), owner).toBase58()));
+  const candidates = res.value.filter((a) => assetByMint(a.account.data.parsed.info.mint) && !atas.has(a.pubkey.toBase58()));
   const goals: Goal[] = [];
   for (const a of candidates) {
-    const m = await fetchMeta(conn, a.pubkey, owner.toBase58());
+    const info = a.account.data.parsed.info;
+    const m = await fetchMeta(conn, a.pubkey, owner.toBase58(), info.mint);
     if (!m) continue;
     goals.push({
       address: a.pubkey.toBase58(),
       owner: owner.toBase58(),
-      balanceUsdc: Number(a.account.data.parsed.info.tokenAmount.uiAmount ?? 0),
+      mint: info.mint,
+      balance: Number(info.tokenAmount.uiAmountString ?? info.tokenAmount.uiAmount ?? 0),
       meta: m.meta,
       createdTs: m.createdTs,
     });
@@ -207,9 +215,9 @@ export async function fetchGoalsForOwner(conn: Connection, owner: PublicKey): Pr
 }
 
 /** Deposits and withdrawals for a goal, newest first, read from the chain. */
-export async function fetchActivity(conn: Connection, address: string, limit = 40): Promise<Activity[]> {
-  const goal = new PublicKey(address);
-  const sigs = await conn.getSignaturesForAddress(goal, { limit });
+export async function fetchActivity(conn: Connection, goal: Pick<Goal, "address" | "mint">, limit = 40): Promise<Activity[]> {
+  const { address, mint } = goal;
+  const sigs = await conn.getSignaturesForAddress(new PublicKey(address), { limit });
   const out: Activity[] = [];
   for (const s of sigs) {
     if (s.err) continue;
@@ -221,12 +229,12 @@ export async function fetchActivity(conn: Connection, address: string, limit = 4
     const delta = Number(post) - Number(pre);
     if (Math.abs(delta) < 1e-9) continue;
     const counterpart = tx.meta.preTokenBalances?.find((b) => {
-      if (b.accountIndex === idx || b.mint !== USDC_MINT) return false;
+      if (b.accountIndex === idx || b.mint !== mint) return false;
       const after = tx.meta!.postTokenBalances?.find((p) => p.accountIndex === b.accountIndex)?.uiTokenAmount.uiAmount ?? 0;
       return delta > 0 ? Number(after) < Number(b.uiTokenAmount.uiAmount) : true;
     });
     const note = memosOf(tx).find((m) => m.startsWith(`${APP_TAG}:`))?.slice(APP_TAG.length + 1) ?? null;
-    out.push({ sig: s.signature, ts: (tx.blockTime ?? 0) * 1000, usdc: delta, from: counterpart?.owner ?? null, note });
+    out.push({ sig: s.signature, ts: (tx.blockTime ?? 0) * 1000, amount: delta, from: counterpart?.owner ?? null, note });
   }
   return out;
 }

@@ -79,3 +79,8 @@ h3 { font-size: 1rem; margin: 6px 0 0; }
 .tip { position: absolute; pointer-events: none; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 150px; }
 .chartbox { overflow: hidden; min-width: 0; }
 .tablewrap { width: 100%; overflow-x: auto; }
+select { background: var(--bg); border: 1px solid var(--line); color: var(--text); border-radius: 10px; padding: 10px 12px; font-size: 1rem; }
+label.inline { flex-direction: row; align-items: center; gap: 8px; margin: 0; flex-wrap: wrap; }
+.seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.seg button { background: transparent; color: var(--text); border: 1px solid var(--line); font-weight: 600; }
+.seg button[aria-pressed="true"] { background: var(--green); color: #04120a; border-color: var(--green); }

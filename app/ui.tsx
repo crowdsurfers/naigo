@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { CLUSTER, explorerTx } from "@/lib/config";
+import { currencyInfo } from "@/lib/currencies";
 
 // Wallet button must only render in the browser
 export const WalletButton = dynamic(
@@ -76,4 +77,23 @@ export function FaucetButton({ onDone }: { onDone?: () => void }) {
       {msg && <p className="small">{msg}</p>}
     </div>
   );
+}
+
+/** Local-currency picker. `options` are CoinGecko-supported codes from /api/rates. */
+export function CurrencySelect({ value, options, onChange, label = "Your currency" }: { value: string; options: string[]; onChange: (c: string) => void; label?: string }) {
+  const list = options.length ? options : [value];
+  return (
+    <label className="inline">
+      <span className="muted small">{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        {list.map((c) => (
+          <option key={c} value={c}>{c.toUpperCase()} — {currencyInfo(c).label}</option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+export function PegWarning({ text }: { text: string | null }) {
+  return text ? <p className="nudge small">⚠ {text}</p> : null;
 }

@@ -1,6 +1,6 @@
 "use client";
 // 90-day goal stress test: coverage of this goal by the wallet's current holdings, day by day,
-// vs the same value held in USDC. Plain SVG; colours validated for the dark card (dataviz skill).
+// vs the same value held in the goal's stablecoin. Plain SVG; colours validated for the dark card (dataviz skill).
 import { useEffect, useRef, useState } from "react";
 import { fmtPct, niceTicks, type StressResult } from "@/lib/readiness";
 
@@ -12,11 +12,11 @@ const M0 = { top: 14, right: 74, bottom: 26 };
 const day = (ts: number) => new Date(ts).toLocaleDateString("en-NG", { day: "numeric", month: "short", timeZone: "UTC" });
 const pct = fmtPct;
 
-export function stressSentence(r: StressResult) {
-  return `On ${day(r.worstWallet.ts)} your wallet covered only ${pct(r.worstWallet.wallet)}; in USDC it never fell below ${pct(r.worstUsdc.usdc)}.`;
+export function stressSentence(r: StressResult, asset = "USDC") {
+  return `On ${day(r.worstWallet.ts)} your wallet covered only ${pct(r.worstWallet.wallet)}; in ${asset} it never fell below ${pct(r.worstUsdc.usdc)}.`;
 }
 
-export default function StressChart({ result }: { result: StressResult }) {
+export default function StressChart({ result, asset = "USDC" }: { result: StressResult; asset?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(320); // start narrow so the box never stretches before measuring
   const [hover, setHover] = useState<number | null>(null);
@@ -66,7 +66,7 @@ export default function StressChart({ result }: { result: StressResult }) {
     <div className="stress">
       <div className="legend small">
         <span><i style={{ background: C_WALLET }} /> Your wallet as it is today</span>
-        <span><i style={{ background: C_USDC }} /> Same value held in USDC</span>
+        <span><i style={{ background: C_USDC }} /> Same value held in {asset}</span>
         <span><i className="dash" /> Goal (100%)</span>
       </div>
       <div ref={box} className="chartbox">
@@ -94,7 +94,7 @@ export default function StressChart({ result }: { result: StressResult }) {
 
           {/* direct labels at the line ends */}
           <text x={M.left + iw + 6} y={yW + 4} className="label">{pct(last.wallet)} wallet</text>
-          <text x={M.left + iw + 6} y={yU + 4} className="label">{pct(last.usdc)} USDC</text>
+          <text x={M.left + iw + 6} y={yU + 4} className="label">{pct(last.usdc)} {asset}</text>
 
           {hd && hover !== null && (
             <g pointerEvents="none">
@@ -113,14 +113,14 @@ export default function StressChart({ result }: { result: StressResult }) {
           <div className="tip small" style={{ left: Math.min(Math.max(x(hover) - 80, 0), w - 170), top: 4 }}>
             <b>{day(hd.ts)}</b>
             <span><i style={{ background: C_WALLET }} /> Wallet {pct(hd.wallet)}</span>
-            <span><i style={{ background: C_USDC }} /> USDC {pct(hd.usdc)}</span>
+            <span><i style={{ background: C_USDC }} /> {asset} {pct(hd.usdc)}</span>
           </div>
         )}
       </div>
       <details className="small">
         <summary>Show as table</summary>
         <div className="tablewrap"><table className="holdings">
-          <thead><tr><th>Day</th><th>Wallet as it is</th><th>Held in USDC</th></tr></thead>
+          <thead><tr><th>Day</th><th>Wallet as it is</th><th>Held in {asset}</th></tr></thead>
           <tbody>
             {[...s].reverse().map((d) => (
               <tr key={d.ts}><td>{day(d.ts)}</td><td>{pct(d.wallet)}</td><td>{pct(d.usdc)}</td></tr>

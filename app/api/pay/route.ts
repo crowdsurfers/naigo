@@ -32,10 +32,10 @@ export async function POST(req: NextRequest) {
     const payer = new PublicKey(account);
     const conn = new Connection(RPC_URL, "confirmed");
     const goal = await fetchGoal(conn, goalAddr); // validates it is a real goal created by this app
-    const tx = await buildDepositTx(conn, payer, new PublicKey(goalAddr), amount, q.get("note") ?? undefined);
+    const tx = await buildDepositTx(conn, payer, new PublicKey(goalAddr), new PublicKey(goal.mint), amount, q.get("note") ?? undefined);
     const transaction = tx.serialize({ requireAllSignatures: false, verifySignatures: false }).toString("base64");
     return NextResponse.json(
-      { transaction, message: `Sending ${amount} USDC to "${goal.meta.name}"` },
+      { transaction, message: `Sending ${amount} ${goal.meta.asset} to "${goal.meta.name}"` },
       { headers: cors },
     );
   } catch (e) {

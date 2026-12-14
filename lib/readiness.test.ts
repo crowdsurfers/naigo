@@ -65,9 +65,9 @@ test("stress test: dollar goal — USDC line flat, token line tracks the token; 
   const tok = series(90, (i) => (i === 40 ? 1 : 2));
   const r = stressTest({
     holdings: [{ amount: 50, history: tok, valueUsd: 100 }],
-    ngnHistory: ngn,
+    assetHistory: ngn,
     mode: "dollar",
-    remainingUsdc: 100,
+    remaining: 100,
     now,
   })!;
   assert.equal(r.series.length, 90);
@@ -82,14 +82,14 @@ test("stress test: naira goal — USDC line moves with the naira rate", () => {
   const ngn: RatePoint[] = series(90, (i) => (i < 45 ? 800 : 1000)) as RatePoint[];
   const r = stressTest({
     holdings: [{ amount: 100, history: series(90, () => 1), valueUsd: 100 }],
-    ngnHistory: ngn,
+    assetHistory: ngn,
     mode: "naira",
-    remainingUsdc: 100,
+    remaining: 100,
     now,
   })!;
   assert.ok(Math.abs(r.series[89].usdc - 1) < 1e-9);
   assert.ok(Math.abs(r.worstUsdc.usdc - 0.8) < 1e-9);
-  assert.equal(stressTest({ holdings: [], ngnHistory: ngn, mode: "naira", remainingUsdc: 100, now }), null);
+  assert.equal(stressTest({ holdings: [], assetHistory: ngn, mode: "naira", remaining: 100, now }), null);
 });
 
 test("fmtPct: one decimal under 10%, never shows a non-zero value as 0%", () => {

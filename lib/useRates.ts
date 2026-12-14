@@ -1,20 +1,29 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { RatePoint } from "./rates";
+import type { AssetId } from "./assets";
 
 export interface RatesData {
-  history: RatePoint[];
-  spot: Record<string, { ngn?: number; usd?: number; ngn_24h_change?: number; last_updated_at?: number }>;
+  currency: string;
+  asset: AssetId;
+  history: RatePoint[]; // <currency> per 1 <asset>
+  usdHistory: RatePoint[]; // <currency> per US dollar (usd-coin)
+  assetUsd: number | null; // USD price of the asset today
+  peg: { price: number | null; peg: "usd" | "eur"; deviation: number | null; warn: boolean };
+  currencies: string[]; // local currencies on offer
+  spot: Record<string, Record<string, number>>;
   fetchedAt: number;
 }
 
-export function useRates() {
+/** Live rates for a local currency and a stablecoin, via the server-side CoinGecko proxy. */
+export function useRates(currency = "ngn", asset: AssetId = "USDC") {
   const [data, setData] = useState<RatesData | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
+    setData((d) => (d && d.currency === currency && d.asset === asset ? d : null));
     const load = () =>
-      fetch("/api/rates")
+      fetch(`/api/rates?currency=${encodeURIComponent(currency)}&asset=${encodeURIComponent(asset)}`)
         .then(async (r) => {
           const j = await r.json();
           if (!r.ok) throw new Error(j.error ?? "Could not load rates");
@@ -30,6 +39,6 @@ export function useRates() {
       alive = false;
       clearInterval(t);
     };
-  }, []);
+  }, [currency, asset]);
   return { data, error };
 }

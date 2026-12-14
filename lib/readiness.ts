@@ -132,9 +132,11 @@ export function assessReadiness(holdings: PricedHolding[], needUsd: number, usdP
 
 export interface StressInput {
   holdings: Pick<PricedHolding, "amount" | "history" | "valueUsd">[];
-  ngnHistory: RatePoint[]; // NGN per USDC, ascending (we treat 1 USDC ≈ 1 USD for past days)
+  assetHistory: RatePoint[]; // local currency per 1 unit of the goal's stablecoin, ascending
+  usdHistory?: RatePoint[]; // local currency per US dollar (usd-coin); defaults to assetHistory (USD-pegged goals)
+  assetUsd?: number; // today's USD price of the goal's stablecoin (default 1)
   mode: GoalMode;
-  remainingUsdc: number; // what the goal still needs today
+  remaining: number; // what the goal still needs today, in its stablecoin
   now?: number;
   days?: number;
 }
@@ -142,7 +144,7 @@ export interface StressInput {
 export interface StressDay {
   ts: number;
   wallet: number; // coverage (1 = 100%) if today's holdings had been held that day
-  usdc: number; // coverage if today's total value had been held in USDC instead
+  usdc: number; // coverage if today's total value had been held in the goal's stablecoin instead
 }
 
 export interface StressResult {
@@ -153,18 +155,22 @@ export interface StressResult {
 
 /**
  * Day-by-day coverage of this goal by the wallet's CURRENT holdings over the last `days`,
- * vs the same total value held in USDC. Values are in naira:
- *  - "dollar" goals cost remainingUsdc × that day's NGN/USDC rate (the price follows the dollar);
- *  - "naira" goals cost a fixed naira amount (today's naira value of what's still needed).
+ * vs the same total value held in the goal's stablecoin. Everything is valued in local currency:
+ *  - "dollar" goals (follow the stablecoin's peg) cost remaining × that day's local/asset rate;
+ *  - "naira" goals (fixed in local currency) cost today's local value of what's still needed.
+ * Wallet tokens are priced in USD, so they convert with the local/USD rate of each day.
  * Days before a token's first price use its first price (backfilled).
  */
 export function stressTest(p: StressInput): StressResult | null {
-  if (!(p.remainingUsdc > 0) || p.holdings.length === 0 || p.ngnHistory.length === 0) return null;
+  if (!(p.remaining > 0) || p.holdings.length === 0 || p.assetHistory.length === 0) return null;
   const now = p.now ?? Date.now();
   const days = p.days ?? 90;
-  const spotRate = rateAt(p.ngnHistory, now);
-  const fixedNeedNgn = p.remainingUsdc * spotRate;
+  const usdHistory = p.usdHistory && p.usdHistory.length ? p.usdHistory : p.assetHistory;
+  const assetUsd = p.assetUsd && p.assetUsd > 0 ? p.assetUsd : 1;
+  const spotRate = rateAt(p.assetHistory, now);
+  const fixedNeed = p.remaining * spotRate;
   const totalUsdToday = p.holdings.reduce((s, h) => s + h.valueUsd, 0);
+  const assetUnitsToday = totalUsdToday / assetUsd; // same value held in the goal's stablecoin
   const priced = p.holdings
     .map((h) => ({ amount: h.amount, closes: dailyCloses(h.history) }))
     .filter((h) => h.closes.length > 0);
@@ -174,10 +180,11 @@ export function stressTest(p: StressInput): StressResult | null {
   const series: StressDay[] = [];
   for (let i = days - 1; i >= 0; i--) {
     const ts = today - i * DAY;
-    const rate = rateAt(p.ngnHistory, ts);
-    const needNgn = p.mode === "dollar" ? p.remainingUsdc * rate : fixedNeedNgn;
+    const rate = rateAt(p.assetHistory, ts);
+    const usdRate = rateAt(usdHistory, ts);
+    const need = p.mode === "dollar" ? p.remaining * rate : fixedNeed;
     const walletUsd = priced.reduce((s, h) => s + h.amount * rateAt(h.closes, ts), 0);
-    series.push({ ts, wallet: (walletUsd * rate) / needNgn, usdc: (totalUsdToday * rate) / needNgn });
+    series.push({ ts, wallet: (walletUsd * usdRate) / need, usdc: (assetUnitsToday * rate) / need });
   }
   const min = (k: "wallet" | "usdc") => series.reduce((a, b) => (b[k] < a[k] ? b : a));
   return { series, worstWallet: min("wallet"), worstUsdc: min("usdc") };

@@ -1,30 +1,37 @@
-# Naira Goals: save in dollars, plan in naira
+# Naira Goals: save in dollars, plan in your currency
 
 **Long Tail hackathon (CoinGecko API × Superteam), Consumer Apps track**
 
-Nigerians save for things whose naira price keeps rising: a Tokunbo car deposit, a laptop, school fees, next year's rent. Savings kept in naira lose value as the naira falls. Naira Goals lets you:
+People in high-inflation economies save for things whose local price keeps rising: a used car deposit, a laptop, school fees, next year's rent. Savings kept in naira, pesos, lira or rupees lose value as the currency falls. Naira Goals (built first for Nigeria, now for any supported currency) lets you:
 
-1. **Create a savings goal on Solana.** Each goal gets its own USDC account. Your wallet is the only authority on it: the app never holds funds and there is no custom program to trust.
-2. **Get a weekly plan from live naira data.** CoinGecko's NGN/USDC history (one year of daily data plus the live price) gives the naira's trend and volatility. The app turns that into a weekly USDC top-up amount and the expected naira cost on the due date.
-   - *Follows the dollar* (cars, gadgets, fees abroad): the USDC target is fixed when you create the goal, and the app shows how the naira price keeps climbing.
-   - *Fixed in naira* (agreed rent): the target includes a one-standard-deviation buffer in case the naira strengthens before the due date.
-3. **Let family contribute.** Share the goal link on WhatsApp. Relatives enter an amount in naira and send USDC from any wallet, or scan the **Solana Pay** QR (transaction request) with Phantom, Solflare or a Seeker.
-4. **See what you protected.** Each deposit is valued at the naira rate on the day it went in and compared with today's rate, giving the naira value kept compared with holding naira.
+1. **Create a savings goal on Solana.** Each goal gets its own stablecoin account (USDC by default, or EURC / USDT). Your wallet is the only authority on it: the app never holds funds and there is no custom program to trust.
+2. **Get a weekly plan from live exchange-rate data.** CoinGecko's history of your currency against the goal's stablecoin (one year of daily data plus the live price) gives the trend and volatility. The app turns that into a weekly top-up amount and the expected local cost on the due date.
+   - *Follows the dollar / euro* (cars, gadgets, fees abroad): the stablecoin target is fixed when you create the goal, and the app shows how the local price keeps climbing.
+   - *Fixed in your currency* (agreed rent): the target includes a one-standard-deviation buffer in case your currency strengthens before the due date.
+3. **Let family contribute.** Share the goal link on WhatsApp. Relatives enter an amount in the goal's currency and send the stablecoin from any wallet, or scan the **Solana Pay** QR (transaction request) with Phantom, Solflare or a Seeker.
+4. **See what you protected.** Each deposit is valued at the exchange rate on the day it went in and compared with today's rate, giving the local value kept compared with holding cash.
+5. **Check a wallet against the goal.** Paste any Solana address (read-only, mainnet): every holding is priced, given a "bad week" haircut from 90 days of prices, and stress-tested day by day against the goal, with a one-tap "lock it in" deposit.
 
-Goal details (name, target, due date, mode, rate at creation) are stored in a Memo in the transaction that creates the goal. The app has no database: everything is read back from the chain.
+**Currencies:** NGN (default), ARS, TRY, PKR, INR, PHP, IDR, UAH, BRL, offered only when CoinGecko's `/simple/supported_vs_currencies` lists them (KES, GHS and EGP are not supported there today, so they are hidden). **Stablecoins:** USDC (default), EURC, USDT (mainnet only). A peg check warns if the chosen coin is more than 1% off its peg.
+
+Goal details (name, target, due date, mode, currency, stablecoin, rate at creation) are stored in a Memo in the transaction that creates the goal. The app has no database: everything is read back from the chain. Older goals without a currency or stablecoin in their memo are NGN goals saved in USDC.
 
 ## How CoinGecko data is used
 
 | Endpoint | Used for |
 |---|---|
-| `/coins/usd-coin/market_chart?vs_currency=ngn&days=365&interval=daily` | Naira trend (drift) and volatility, projected rate on the due date, naira value of each past deposit, 30-day and 1-year naira change |
-| `/simple/price?ids=usd-coin,tether,solana&vs_currencies=ngn,usd` | Live spot rate for weekly amounts, naira input for contributors, and goal valuations |
+| `/simple/supported_vs_currencies` | Which local currencies to offer (cached for a day) |
+| `/coins/{usd-coin\|euro-coin\|tether}/market_chart?vs_currency={cur}&days=365&interval=daily` | Trend (drift) and volatility of your currency against the goal's stablecoin, projected rate on the due date, local value of each past deposit, 30-day and 1-year change |
+| `/simple/price?ids=usd-coin,euro-coin,tether&vs_currencies={cur},usd,eur` | Live spot rate for weekly amounts and contributions, and the stablecoin peg check |
+| `/onchain/networks/solana/tokens/multi/{addresses}?include=top_pools` | Wallet check: price, liquidity, CoinGecko id and top pool of each token held (30 per call on Demo, 50 on Analyst) |
+| `/coins/{id}/market_chart?vs_currency=usd&days=90&interval=daily` | Wallet check: 90-day history of listed tokens |
+| `/onchain/networks/solana/pools/{pool}/ohlcv/day?limit=91&token={mint}` | Wallet check: 90-day history of tokens that only trade on-chain |
 
-All CoinGecko calls go through the server route `app/api/rates`, so the API key never reaches the browser. Responses are cached for 5 minutes.
+All CoinGecko calls go through the server routes `app/api/rates` and `app/api/wallet-check`, so the API key never reaches the browser. Every call has a timeout, and responses are cached (5 minutes for prices, 6 hours for daily history).
 
 ## How Solana is used
 
-- `SystemProgram.createAccountWithSeed` plus `InitializeAccount3` create one USDC token account per goal, owned by your wallet.
+- `SystemProgram.createAccountWithSeed` plus `InitializeAccount3` create one stablecoin token account per goal (USDC, EURC or USDT mint), owned by your wallet.
 - `TransferChecked` handles deposits from you or anyone else, and withdrawals back to your wallet. `CloseAccount` closes a goal and returns its rent.
 - The Memo program stores goal metadata and contributor notes on-chain.
 - A Solana Pay transaction request endpoint lives at `app/api/pay`.

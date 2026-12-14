@@ -4,8 +4,8 @@ import { Header, DataBadge } from "./ui";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Naira Goals — save in dollars, plan in naira",
-  description: "Self-custody USDC savings goals for Nigerians, planned with live CoinGecko naira rates.",
+  title: "Naira Goals — save in dollars, plan in your currency",
+  description: "Self-custody stablecoin savings goals, planned with live CoinGecko exchange rates in your own currency.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

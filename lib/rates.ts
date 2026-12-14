@@ -1,11 +1,13 @@
-// Pure maths for the naira savings planner. No network calls here, so it can be unit-tested.
-// All rates are "naira per 1 USDC" (NGN/USDC), taken from CoinGecko's usd-coin market chart.
+// Pure maths for the savings planner. No network calls here, so it can be unit-tested.
+// All rates are "local currency per 1 unit of the goal's stablecoin" (e.g. NGN per USDC, ARS per EURC),
+// from CoinGecko's market chart. Names below say "Ngn"/"Usdc" for history; they mean local/asset.
 
 export type RatePoint = [timestampMs: number, ngnPerUsdc: number];
 
 export type GoalMode = "dollar" | "naira";
-// "dollar": the thing being saved for is effectively priced in dollars (Tokunbo car, laptop,
-//           fees abroad). Its naira price rises when the naira falls, so the USDC target is fixed.
+// "dollar": the thing being saved for is effectively priced in the stablecoin's currency (a used car,
+//           a laptop, fees abroad). Its local price rises when the local currency falls, so the
+//           stablecoin target is fixed. (For EURC goals this means "follows the euro".)
 // "naira":  the price is fixed in naira (e.g. agreed rent). Holding USDC carries risk if the
 //           naira strengthens, so the plan adds a volatility buffer.
 
@@ -62,7 +64,16 @@ export interface PlanInput {
   createdRate?: number; // NGN/USDC when the goal was created (dollar mode locks the USDC target here)
   now?: number;
   confidenceZ?: number; // how many std-devs of buffer for naira-mode goals (default 1 ≈ 84%)
+  words?: PlanWords; // currency/asset names for the nudge text (default: naira, ₦, USDC, dollar)
 }
+
+export interface PlanWords {
+  curName: string; // "naira"
+  money: (n: number) => string; // 1234 → "₦1,234"
+  asset: string; // "USDC"
+  pegName: string; // "dollar"
+}
+const NAIRA_WORDS: PlanWords = { curName: "naira", money: (n) => `₦${fmt(n)}`, asset: "USDC", pegName: "dollar" };
 
 export interface Plan {
   spot: number;
@@ -107,15 +118,16 @@ export function buildPlan(p: PlanInput): Plan {
   const weeklyUsdc = remainingUsdc / weeksLeft;
 
   const week = changeOver(p.history, 7, now);
+  const w = p.words ?? NAIRA_WORDS;
   let nudge: string | null = null;
   if (p.mode === "naira" && week <= -0.02 && remainingUsdc > 0) {
-    nudge = `The naira strengthened ${(Math.abs(week) * 100).toFixed(1)}% this week, so your USDC buys less naira. Consider topping up a little extra.`;
+    nudge = `The ${w.curName} strengthened ${(Math.abs(week) * 100).toFixed(1)}% this week, so your ${w.asset} buys less ${w.curName}. Consider topping up a little extra.`;
   } else if (p.mode === "dollar" && week >= 0.02) {
-    nudge = `The naira slid ${(week * 100).toFixed(1)}% this week. Your goal now costs about ₦${fmt(
+    nudge = `The ${w.curName} slid ${(week * 100).toFixed(1)}% this week. Your goal now costs about ${w.money(
       targetUsdc * spot,
-    )} — saving in USDC kept you on track.`;
+    )} — saving in ${w.asset} kept you on track.`;
   } else if (p.mode === "dollar" && week <= -0.02 && remainingUsdc > 0) {
-    nudge = `The naira strengthened ${(Math.abs(week) * 100).toFixed(1)}% this week — dollars are cheaper right now, a good week to top up early.`;
+    nudge = `The ${w.curName} strengthened ${(Math.abs(week) * 100).toFixed(1)}% this week — ${w.pegName}s are cheaper right now, a good week to top up early.`;
   }
 
   return {
