@@ -53,7 +53,7 @@ Compare values in a script that prints only yes/no; never print the values.
 | `TEST_MINT_AUTHORITY_SECRET` | `app/api/faucet` (devnet only; the route returns 403 on mainnet) | No |
 
 Do **not** set these on Vercel:
-- `NEXT_PUBLIC_MAINNET_RPC_URL`: the wallet check falls back to it, but any `NEXT_PUBLIC_` value ships to the browser. Use `MAINNET_RPC_URL`.
+- `NEXT_PUBLIC_MAINNET_RPC_URL` (or any `NEXT_PUBLIC_` variable holding a mainnet RPC URL): the code no longer reads it, and any `NEXT_PUBLIC_` value ships to the browser. Use `MAINNET_RPC_URL`.
 - `SOLANA_RPC_URL`: only used by the local `scripts/create-test-usdc.ts`.
 
 ## 4. Post-deploy test checklist (on the live URL)

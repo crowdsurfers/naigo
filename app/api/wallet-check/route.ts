@@ -12,8 +12,8 @@ import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { cg, CgTimeout, multiBatchSize, ttlCache } from "@/lib/coingecko";
 import type { PricePoint, PricedHolding } from "@/lib/readiness";
 
-const MAINNET_RPC =
-  process.env.MAINNET_RPC_URL || process.env.NEXT_PUBLIC_MAINNET_RPC_URL || "https://api.mainnet-beta.solana.com";
+// Server-only on purpose: never read a NEXT_PUBLIC_ variable here, those ship to the browser.
+const MAINNET_RPC = process.env.MAINNET_RPC_URL || "https://api.mainnet-beta.solana.com";
 const WSOL = "So11111111111111111111111111111111111111112";
 const MAX_OTHER_MINTS = 150; // after SOL + known majors; ≤6 pricing calls on Demo, ≤4 on Analyst
 const DEADLINE_MS = 18_000; // the whole check finishes or fails within ~20 s
