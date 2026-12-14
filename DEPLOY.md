@@ -27,6 +27,7 @@ Compare values in a script that prints only yes/no; never print the values.
 2. Locally:
    ```sh
    git remote add origin git@github.com:<you>/naira-goals.git
+   git branch -M main   # local branch is "master"; rename so GitHub/Vercel default to main
    git push -u origin main
    ```
 3. On GitHub, check the file list. There should be no `.env.local`, no `.secrets/` and no `.next/`.
