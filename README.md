@@ -43,6 +43,28 @@ npm test                     # unit tests for the planning maths
 - **Mainnet**: set `NEXT_PUBLIC_SOLANA_CLUSTER=mainnet-beta` and leave `NEXT_PUBLIC_USDC_MINT` unset (or set it to Circle's USDC, `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`) so goals use real USDC. Don't set `TEST_MINT_AUTHORITY_SECRET`: the faucet returns 403 on mainnet. Preferably set `NEXT_PUBLIC_RPC_URL` to a Helius or other RPC, because public RPCs rate-limit.
 - The Solana Pay QR needs a public HTTPS URL. Deploy to Vercel, setting the same env vars there, before scanning with a phone.
 
+## Withdraw without this app
+
+The app never holds your funds, and you aren't locked in. Each goal is an ordinary SPL token account whose owner is your wallet, so if this site disappears you can still move the money with the standard [`spl-token` CLI](https://www.solana-program.com/docs/token):
+
+```bash
+GOAL=<goal account address>   # shown under "Where your money is" on the goal page
+MINT=<USDC mint>              # mainnet: EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v
+WALLET=<your wallet address>
+
+# 1. Move everything from the goal account to your wallet's normal USDC account
+spl-token transfer "$MINT" ALL "$WALLET" \
+  --from "$GOAL" --owner 'prompt://?key=0/0' --fund-recipient --url mainnet-beta
+
+# 2. Optional: close the now-empty goal account and get its ~0.002 SOL rent back
+spl-token close --address "$GOAL" --close-authority 'prompt://?key=0/0' \
+  --recipient "$WALLET" --url mainnet-beta
+```
+
+- Use `--url devnet` on devnet.
+- `prompt://?key=0/0` asks for your recovery phrase and derives `m/44'/501'/0'/0'`, the first account in Phantom and most Solana wallets. Check it's the right one first: `solana-keygen pubkey 'prompt://?key=0/0'` must print your wallet address. You can also pass a keypair file path instead.
+- In `transfer`, `--owner` is the signer. In `close`, the signer is `--close-authority`, and an account must be empty before it can be closed.
+
 ## Project layout
 
 ```

@@ -89,6 +89,8 @@ export default function GoalPage() {
         )}
       </section>
 
+      <WhereMoneyIs goal={goal} isOwner={isOwner} />
+
       {plan && <Contribute goal={goal} spot={plan.spot} suggestedUsdc={plan.weeklyUsdc} onDone={load} />}
       {isOwner && <Withdraw goal={goal} onDone={load} />}
 
@@ -247,6 +249,32 @@ function Withdraw({ goal, onDone }: { goal: Goal; onDone: () => void }) {
         </div>
       )}
       {msg && <p>{msg}</p>}
+    </section>
+  );
+}
+
+function WhereMoneyIs({ goal, isOwner }: { goal: Goal; isOwner: boolean }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    await navigator.clipboard.writeText(goal.address);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }
+  return (
+    <section className="card">
+      <h2>Where your money is</h2>
+      <p className="small">Held in this goal&apos;s own USDC account, which only {isOwner ? "your" : "the owner's"} wallet controls.</p>
+      <div className="row small">
+        <span>Goal account: <code>{short(goal.address)}</code></span>
+        <button className="ghost" onClick={copy}>{copied ? "Copied ✓" : "Copy"}</button>
+        <a href={explorerAddr(goal.address)} target="_blank" rel="noreferrer">View on Solana Explorer</a>
+      </div>
+      <p className="small">
+        Owner: <a href={explorerAddr(goal.owner)} target="_blank" rel="noreferrer">{short(goal.owner)}</a> ✓{isOwner && " (you)"}
+      </p>
+      <p className="muted tiny">
+        Phantom shows only your main USDC balance — money in goals appears here, and Withdraw sends it back to your wallet.
+      </p>
     </section>
   );
 }
