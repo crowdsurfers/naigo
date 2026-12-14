@@ -1,0 +1,133 @@
+"use client";
+// 90-day goal stress test: coverage of this goal by the wallet's current holdings, day by day,
+// vs the same value held in USDC. Plain SVG; colours validated for the dark card (dataviz skill).
+import { useEffect, useRef, useState } from "react";
+import type { StressResult } from "@/lib/readiness";
+
+const C_WALLET = "#338ced"; // categorical slot 1 (dark)
+const C_USDC = "#e76624"; // categorical slot 2 (dark)
+const H = 230;
+const M = { top: 12, right: 74, bottom: 26, left: 44 };
+
+const day = (ts: number) => new Date(ts).toLocaleDateString("en-NG", { day: "numeric", month: "short", timeZone: "UTC" });
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+
+export function stressSentence(r: StressResult) {
+  return `On ${day(r.worstWallet.ts)} your wallet covered only ${pct(r.worstWallet.wallet)}; in USDC it never fell below ${pct(r.worstUsdc.usdc)}.`;
+}
+
+export default function StressChart({ result }: { result: StressResult }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [w, setW] = useState(320); // start narrow so the box never stretches before measuring
+  const [hover, setHover] = useState<number | null>(null);
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setW(Math.max(280, Math.round(e.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const s = result.series;
+  const iw = w - M.left - M.right;
+  const ih = H - M.top - M.bottom;
+  const maxV = Math.max(1.1, ...s.map((d) => Math.max(d.wallet, d.usdc))) * 1.05;
+  const x = (i: number) => M.left + (s.length === 1 ? 0 : (i / (s.length - 1)) * iw);
+  const y = (v: number) => M.top + ih - (v / maxV) * ih;
+  const path = (k: "wallet" | "usdc") => s.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(d[k]).toFixed(1)}`).join("");
+
+  // ~4 recessive gridlines at round percentages
+  const step = maxV > 4 ? 1 : maxV > 2 ? 0.5 : 0.25;
+  const ticks: number[] = [];
+  for (let v = 0; v <= maxV; v += step) ticks.push(v);
+  const n = s.length - 1;
+  const xTicks = iw < 320 ? [0, Math.floor(n / 2), n] : [0, Math.floor(n / 3), Math.floor((2 * n) / 3), n];
+
+  const iWorstW = s.indexOf(result.worstWallet);
+  const iWorstU = s.indexOf(result.worstUsdc);
+  const last = s[s.length - 1];
+  // keep the two end labels from colliding
+  let yW = y(last.wallet);
+  let yU = y(last.usdc);
+  if (Math.abs(yW - yU) < 14) {
+    const mid = (yW + yU) / 2;
+    [yW, yU] = last.wallet >= last.usdc ? [mid - 7, mid + 7] : [mid + 7, mid - 7];
+  }
+
+  function onMove(e: React.PointerEvent<SVGRectElement>) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const i = Math.round(((e.clientX - rect.left) / rect.width) * (s.length - 1));
+    setHover(Math.min(s.length - 1, Math.max(0, i)));
+  }
+  const hd = hover !== null ? s[hover] : null;
+
+  return (
+    <div className="stress">
+      <div className="legend small">
+        <span><i style={{ background: C_WALLET }} /> Your wallet as it is today</span>
+        <span><i style={{ background: C_USDC }} /> Same value held in USDC</span>
+        <span><i className="dash" /> Goal (100%)</span>
+      </div>
+      <div ref={box} className="chartbox">
+        <svg width={w} height={H} role="img" aria-label={`Goal stress test over ${s.length} days. ${stressSentence(result)}`}>
+          {ticks.map((v) => (
+            <g key={v}>
+              <line x1={M.left} x2={M.left + iw} y1={y(v)} y2={y(v)} stroke="var(--line)" strokeWidth={1} />
+              <text x={M.left - 6} y={y(v) + 4} textAnchor="end" className="axis">{pct(v)}</text>
+            </g>
+          ))}
+          {xTicks.map((i) => (
+            <text key={i} x={x(i)} y={H - 8} textAnchor={i === 0 ? "start" : i === s.length - 1 ? "end" : "middle"} className="axis">{day(s[i].ts)}</text>
+          ))}
+          <line x1={M.left} x2={M.left + iw} y1={y(1)} y2={y(1)} stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="5 4" />
+
+          <path d={path("usdc")} fill="none" stroke={C_USDC} strokeWidth={2} strokeLinejoin="round" />
+          <path d={path("wallet")} fill="none" stroke={C_WALLET} strokeWidth={2} strokeLinejoin="round" />
+
+          {/* worst days, ringed in the card colour so they sit cleanly on the lines */}
+          <circle cx={x(iWorstU)} cy={y(result.worstUsdc.usdc)} r={5} fill={C_USDC} stroke="var(--card)" strokeWidth={2} />
+          <circle cx={x(iWorstW)} cy={y(result.worstWallet.wallet)} r={5} fill={C_WALLET} stroke="var(--card)" strokeWidth={2} />
+          <text x={x(iWorstW)} y={y(result.worstWallet.wallet) + 18} textAnchor={iWorstW > s.length * 0.8 ? "end" : iWorstW < s.length * 0.2 ? "start" : "middle"} className="label">
+            worst {pct(result.worstWallet.wallet)}
+          </text>
+
+          {/* direct labels at the line ends */}
+          <text x={M.left + iw + 6} y={yW + 4} className="label">{pct(last.wallet)} wallet</text>
+          <text x={M.left + iw + 6} y={yU + 4} className="label">{pct(last.usdc)} USDC</text>
+
+          {hd && hover !== null && (
+            <g pointerEvents="none">
+              <line x1={x(hover)} x2={x(hover)} y1={M.top} y2={M.top + ih} stroke="var(--muted)" strokeWidth={1} />
+              <circle cx={x(hover)} cy={y(hd.usdc)} r={4} fill={C_USDC} stroke="var(--card)" strokeWidth={2} />
+              <circle cx={x(hover)} cy={y(hd.wallet)} r={4} fill={C_WALLET} stroke="var(--card)" strokeWidth={2} />
+            </g>
+          )}
+          <rect
+            x={M.left} y={M.top} width={iw} height={ih} fill="transparent"
+            onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)}
+            style={{ touchAction: "pan-y" }}
+          />
+        </svg>
+        {hd && hover !== null && (
+          <div className="tip small" style={{ left: Math.min(Math.max(x(hover) - 80, 0), w - 170), top: 4 }}>
+            <b>{day(hd.ts)}</b>
+            <span><i style={{ background: C_WALLET }} /> Wallet {pct(hd.wallet)}</span>
+            <span><i style={{ background: C_USDC }} /> USDC {pct(hd.usdc)}</span>
+          </div>
+        )}
+      </div>
+      <details className="small">
+        <summary>Show as table</summary>
+        <div className="tablewrap"><table className="holdings">
+          <thead><tr><th>Day</th><th>Wallet as it is</th><th>Held in USDC</th></tr></thead>
+          <tbody>
+            {[...s].reverse().map((d) => (
+              <tr key={d.ts}><td>{day(d.ts)}</td><td>{pct(d.wallet)}</td><td>{pct(d.usdc)}</td></tr>
+            ))}
+          </tbody>
+        </table></div>
+      </details>
+    </div>
+  );
+}

@@ -67,3 +67,15 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .holdings td:nth-child(n+2), .holdings th:nth-child(n+2) { text-align: right; }
 details ul { margin: 6px 0 0; padding-left: 18px; }
 summary { cursor: pointer; color: var(--muted); }
+h3 { font-size: 1rem; margin: 6px 0 0; }
+.stress { display: flex; flex-direction: column; gap: 8px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--text); }
+.legend i, .tip i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+.legend i.dash { background: repeating-linear-gradient(90deg, var(--muted) 0 5px, transparent 5px 9px); }
+.chartbox { position: relative; width: 100%; }
+.chartbox svg { display: block; overflow: visible; }
+.chartbox .axis { fill: var(--muted); font-size: 11px; }
+.chartbox .label { fill: var(--text); font-size: 11px; }
+.tip { position: absolute; pointer-events: none; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 150px; }
+.chartbox { overflow: hidden; min-width: 0; }
+.tablewrap { width: 100%; overflow-x: auto; }

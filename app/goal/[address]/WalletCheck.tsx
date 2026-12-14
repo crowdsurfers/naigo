@@ -5,7 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey } from "@solana/web3.js";
 import { fmt, type GoalMode, type RatePoint } from "@/lib/rates";
-import { assessReadiness, type PricedHolding } from "@/lib/readiness";
+import { assessReadiness, stressTest, type PricedHolding } from "@/lib/readiness";
+import StressChart, { stressSentence } from "./StressChart";
 
 interface Excluded {
   mint: string;
@@ -28,7 +29,10 @@ export default function WalletCheck({
   remainingUsdc,
   ngnPerUsdc,
   usdPerUsdc,
+  ngnHistory,
+  mode,
   onLockIn,
+  autoCheck,
 }: {
   remainingUsdc: number;
   ngnPerUsdc: number;
@@ -36,6 +40,7 @@ export default function WalletCheck({
   ngnHistory: RatePoint[];
   mode: GoalMode;
   onLockIn: (usdc: number) => void;
+  autoCheck?: string; // check this address as soon as the component mounts
 }) {
   const { publicKey } = useWallet();
   const [addr, setAddr] = useState("");
@@ -47,6 +52,10 @@ export default function WalletCheck({
   useEffect(() => {
     if (publicKey && !addr) setAddr(publicKey.toBase58());
   }, [publicKey, addr]);
+  useEffect(() => {
+    if (autoCheck) { setAddr(autoCheck); check(autoCheck); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoCheck]);
 
   async function check(a = addr.trim()) {
     try {
@@ -75,6 +84,12 @@ export default function WalletCheck({
     [data, remainingUsdc, usdPerUsdc],
   );
   const ngn = (usd: number) => `₦${fmt(usd * ngnPerUsd)}`;
+  const ngnShort = (usd: number) =>
+    `₦${(usd * ngnPerUsd).toLocaleString("en-NG", { notation: "compact", maximumFractionDigits: 1 })}`;
+  const stress = useMemo(
+    () => (data ? stressTest({ holdings: data.holdings, ngnHistory, mode, remainingUsdc, days: 90 }) : null),
+    [data, ngnHistory, mode, remainingUsdc],
+  );
 
   const excludedByReason = useMemo(() => {
     const m = new Map<string, Excluded[]>();
@@ -136,7 +151,7 @@ export default function WalletCheck({
             </>
           )}
 
-          <table className="holdings">
+          <div className="tablewrap"><table className="holdings">
             <thead>
               <tr><th>Token</th><th>Value</th><th>Bad week</th><th>Safe value</th></tr>
             </thead>
@@ -144,13 +159,13 @@ export default function WalletCheck({
               {(showAll ? r.holdings : r.holdings.slice(0, 8)).map((h) => (
                 <tr key={h.mint}>
                   <td>{h.symbol}</td>
-                  <td>{ngn(h.valueUsd)}</td>
-                  <td className={h.weeklyDrop > 0.15 ? "bad" : "muted"}>{h.noHistory ? "no history" : `−${pct(h.weeklyDrop)}`}</td>
-                  <td>{ngn(h.safeUsd)}</td>
+                  <td>{ngnShort(h.valueUsd)}</td>
+                  <td className={h.weeklyDrop > 0.15 ? "bad" : "muted"}>{h.noHistory ? "no history" : h.weeklyDrop < 0.005 ? "<1%" : `−${pct(h.weeklyDrop)}`}</td>
+                  <td>{ngnShort(h.safeUsd)}</td>
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           {r.holdings.length > 8 && (
             <button className="ghost" onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show all ${r.holdings.length}`}</button>
           )}
@@ -168,6 +183,18 @@ export default function WalletCheck({
                 ))}
               </ul>
             </details>
+          )}
+
+          {stress && (
+            <div className="check">
+              <h3>Goal stress test: the last 90 days</h3>
+              <p className="small">
+                What share of this goal would the wallet&apos;s <b>current</b> holdings have covered on each of the last 90 days,
+                compared with the same total value kept in USDC?
+              </p>
+              <p className="nudge">{stressSentence(stress)}</p>
+              <StressChart result={stress} />
+            </div>
           )}
 
           {r.lockInUsdc > 0 && (
