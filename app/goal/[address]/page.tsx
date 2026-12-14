@@ -9,6 +9,7 @@ import { buildPlan, fmt, nairaProtected, rateAt } from "@/lib/rates";
 import { buildDepositTx, buildWithdrawTx, confirmTx, fetchActivity, fetchGoal, type Activity, type Goal } from "@/lib/goals";
 import { explorerAddr, explorerTx } from "@/lib/config";
 import { FaucetButton, Progress, WalletButton } from "../../ui";
+import WalletCheck from "./WalletCheck";
 
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
@@ -20,6 +21,7 @@ export default function GoalPage() {
   const [goal, setGoal] = useState<Goal | null>(null);
   const [activity, setActivity] = useState<Activity[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [preset, setPreset] = useState<{ usdc: number; n: number } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -91,8 +93,22 @@ export default function GoalPage() {
 
       <WhereMoneyIs goal={goal} isOwner={isOwner} />
 
-      {plan && <Contribute goal={goal} spot={plan.spot} suggestedUsdc={plan.weeklyUsdc} onDone={load} />}
+      {plan && <Contribute goal={goal} spot={plan.spot} suggestedUsdc={plan.weeklyUsdc} preset={preset} onDone={load} />}
       {isOwner && <Withdraw goal={goal} onDone={load} />}
+
+      {plan && h && (
+        <WalletCheck
+          remainingUsdc={plan.remainingUsdc}
+          ngnPerUsdc={plan.spot}
+          usdPerUsdc={rates?.spot?.["usd-coin"]?.usd || 1}
+          ngnHistory={h}
+          mode={goal.meta.mode}
+          onLockIn={(usdc) => {
+            setPreset((p) => ({ usdc, n: (p?.n ?? 0) + 1 }));
+            document.getElementById("contribute")?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }}
+        />
+      )}
 
       <section className="card">
         <div className="row between"><h2>Activity</h2><button className="ghost" onClick={load}>Refresh</button></div>
@@ -116,7 +132,7 @@ export default function GoalPage() {
   );
 }
 
-function Contribute({ goal, spot, suggestedUsdc, onDone }: { goal: Goal; spot: number; suggestedUsdc: number; onDone: () => void }) {
+function Contribute({ goal, spot, suggestedUsdc, preset, onDone }: { goal: Goal; spot: number; suggestedUsdc: number; preset: { usdc: number; n: number } | null; onDone: () => void }) {
   const { connection } = useConnection();
   const { publicKey, sendTransaction } = useWallet();
   const [ngn, setNgn] = useState(() => String(Math.round((suggestedUsdc || 10) * spot)));
@@ -129,6 +145,10 @@ function Contribute({ goal, spot, suggestedUsdc, onDone }: { goal: Goal; spot: n
   const usdc = Math.floor((Number(ngn.replace(/[,\s₦]/g, "")) / spot) * 100) / 100;
 
   useEffect(() => setPageUrl(window.location.href.split("?")[0]), []);
+  // "Lock it in" from the wallet check pre-fills the amount (in naira at today's rate)
+  useEffect(() => {
+    if (preset) setNgn(String(Math.ceil(preset.usdc * spot)));
+  }, [preset, spot]);
 
   useEffect(() => {
     if (!(usdc > 0) || !pageUrl) return setQr(null);
@@ -159,7 +179,7 @@ function Contribute({ goal, spot, suggestedUsdc, onDone }: { goal: Goal; spot: n
   const share = `Help me save for "${goal.meta.name}" — chip in here: ${pageUrl}`;
 
   return (
-    <section className="card">
+    <section className="card" id="contribute">
       <h2>Add to this goal</h2>
       <p className="muted small">Anyone can contribute — you, or family and friends with the link.</p>
       <div className="contribute">
