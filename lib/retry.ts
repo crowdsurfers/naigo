@@ -1,5 +1,8 @@
 // Retry with backoff. Pure apart from the injected sleep, so it is unit-tested.
 
+/** Backoff for reading a goal the RPC may not have indexed yet (~15 s in all). Goal page and home list share it. */
+export const GOAL_RETRY_DELAYS = [1000, 1500, 2500, 4000, 6000];
+
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**

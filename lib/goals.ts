@@ -217,15 +217,21 @@ export async function fetchGoal(conn: Connection, address: string): Promise<Goal
   };
 }
 
-export async function fetchGoalsForOwner(conn: Connection, owner: PublicKey): Promise<Goal[]> {
+/**
+ * The owner's goals. `pending` lists goal-like accounts whose creation tx the RPC can't show yet
+ * (just created): callers retry rather than drop them.
+ */
+export async function fetchGoalsForOwner(conn: Connection, owner: PublicKey): Promise<{ goals: Goal[]; pending: string[] }> {
   const res = await conn.getParsedTokenAccountsByOwner(owner, { programId: TOKEN_PROGRAM_ID });
   // goal accounts: our stablecoin mints, but not the wallet's own associated (main) accounts
   const atas = new Set(ASSETS.map((a) => getAssociatedTokenAddressSync(new PublicKey(a.mint), owner).toBase58()));
   const candidates = res.value.filter((a) => assetByMint(a.account.data.parsed.info.mint) && !atas.has(a.pubkey.toBase58()));
   const goals: Goal[] = [];
+  const pending: string[] = [];
   for (const a of candidates) {
     const info = a.account.data.parsed.info;
     const m = await fetchMeta(conn, a.pubkey, owner.toBase58(), info.mint);
+    if (m === "pending") pending.push(a.pubkey.toBase58());
     if (!m || m === "pending") continue;
     goals.push({
       address: a.pubkey.toBase58(),
@@ -236,7 +242,7 @@ export async function fetchGoalsForOwner(conn: Connection, owner: PublicKey): Pr
       createdTs: m.createdTs,
     });
   }
-  return goals.sort((x, y) => x.meta.due - y.meta.due);
+  return { goals: goals.sort((x, y) => x.meta.due - y.meta.due), pending };
 }
 
 /** Deposits and withdrawals for a goal, newest first, read from the chain. */

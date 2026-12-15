@@ -9,6 +9,8 @@ import { useTicker, CUR_EVENT, CUR_KEY, pickCurrency } from "@/lib/useTicker";
 import { buildPlan, fmt, type GoalMode } from "@/lib/rates";
 import { ASSETS, buildCreateGoalTx, confirmTx, fetchGoalsForOwner, type Goal } from "@/lib/goals";
 import { CLUSTER } from "@/lib/config";
+import { GOAL_RETRY_DELAYS, withRetry } from "@/lib/retry";
+import { pruneNewGoals, readNewGoals, recentNewGoals, rememberNewGoal, stillLoading, writeNewGoals } from "@/lib/newGoals";
 import { DEFAULT_CURRENCY, currencyInfo, fmtMoney, parseCurrency } from "@/lib/currencies";
 import { assetInfo, type AssetId } from "@/lib/assets";
 import { assetLabel, modeLabel, pegWarning, planWords } from "@/lib/goalText";
@@ -40,13 +42,37 @@ export default function Home() {
   const [wantForm, setWantForm] = useState(false);
   const formRef = useRef<HTMLElement>(null);
 
+  // goals created moments ago that the RPC doesn't show yet: we keep retrying, as on the goal page
+  const [loadingNew, setLoadingNew] = useState(0);
+  const [newNote, setNewNote] = useState<string | null>(null);
+  const gen = useRef(0); // ignore results of a load that a newer one replaced
+
   const load = useCallback(async () => {
+    const my = ++gen.current;
+    setLoadingNew(0);
     if (!publicKey) return setGoals(null);
+    const owner = publicKey.toBase58();
+    setLoadErr(null);
+    setNewNote(null);
+    class StillLoading extends Error {}
     try {
-      setLoadErr(null);
-      setGoals(await fetchGoalsForOwner(connection, publicKey));
+      await withRetry(async () => {
+        const r = await fetchGoalsForOwner(connection, publicKey);
+        if (my !== gen.current) return;
+        const found = r.goals.map((g) => g.address);
+        setGoals(r.goals); // show what's ready while we wait for the rest
+        writeNewGoals(pruneNewGoals(readNewGoals(), found, Date.now()));
+        const missing = stillLoading(recentNewGoals(readNewGoals(), owner, Date.now()), found, r.pending);
+        setLoadingNew(missing.length);
+        if (missing.length) throw new StillLoading();
+      }, { delays: GOAL_RETRY_DELAYS, shouldRetry: () => my === gen.current });
     } catch (e) {
-      setLoadErr((e as Error).message);
+      // gave up on a new goal: say so softly; any other failure is a real error
+      if (my !== gen.current) return;
+      if (e instanceof StillLoading) setNewNote("Your new goal isn't showing on Solana yet. Press Refresh in a moment.");
+      else setLoadErr((e as Error).message);
+    } finally {
+      if (my === gen.current) setLoadingNew(0);
     }
   }, [connection, publicKey]);
 
@@ -134,11 +160,13 @@ export default function Home() {
         <section>
           <div className="section-head">
             <h2>Your goals</h2>
-            <button className="ghost" onClick={load}>Refresh</button>
+            <button className="ghost" onClick={load} disabled={loadingNew > 0}>{loadingNew > 0 ? <><Spinner /> Loading…</> : "Refresh"}</button>
           </div>
+          {loadingNew > 0 && <p className="muted small" aria-live="polite"><Dots /> Loading your new goal{loadingNew > 1 ? "s" : ""} from Solana…</p>}
           {loadErr && <p className="error">{loadErr}</p>}
+          {newNote && loadingNew === 0 && <p className="muted small">{newNote}</p>}
           {goals === null && !loadErr && <p className="muted small"><Dots /> Reading your goals from the chain</p>}
-          {goals?.length === 0 && <p className="muted">No goals yet. Start with “Protect a goal” above.</p>}
+          {goals?.length === 0 && loadingNew === 0 && <p className="muted">No goals yet. Start with “Protect a goal” above.</p>}
           <div className="grid">
             {goals?.map((g) => <GoalCard key={g.address} g={g} />)}
           </div>
@@ -226,6 +254,7 @@ function NewGoal({
       setBusy("confirm");
       await confirmTx(connection, sig, tx);
       setBusy("done");
+      rememberNewGoal({ address: goal.toBase58(), owner: publicKey.toBase58(), ts: Date.now() });
       setMsg(<>Goal created. Opening it…</>);
       router.push(`/goal/${goal.toBase58()}`);
     } catch (e) {

@@ -49,3 +49,21 @@ test("withRetry: says not found only after every retry fails; final errors aren'
   await assert.rejects(withRetry(async () => { calls++; throw new Final("not a goal"); }, { delays: [10, 20], shouldRetry: (e) => e instanceof NotReady, wait: noWait }));
   assert.equal(calls, 1);
 });
+
+import { pruneNewGoals, recentNewGoals, stillLoading, NEW_GOAL_MAX_AGE } from "./newGoals.ts";
+
+test("home list: waits for a just-created goal until it's listed, then stops", () => {
+  const now = 1_000_000_000;
+  const list = [
+    { address: "NewA", owner: "me", ts: now - 2_000 },
+    { address: "Old", owner: "me", ts: now - NEW_GOAL_MAX_AGE - 1 }, // too old: don't wait forever
+    { address: "Theirs", owner: "other", ts: now - 1_000 }, // another wallet's goal
+  ];
+  const expected = recentNewGoals(list, "me", now);
+  assert.deepEqual(expected, ["NewA"]);
+  assert.deepEqual(stillLoading(expected, ["G1"], []), ["NewA"]); // RPC doesn't list it yet: retry
+  assert.deepEqual(stillLoading(expected, ["G1"], ["NewA"]), ["NewA"]); // listed but tx not visible: retry, no dup
+  assert.deepEqual(stillLoading(expected, ["G1", "NewA"], []), []); // shows up: done
+  assert.deepEqual(stillLoading([], ["G1"], ["P"]), ["P"]); // pending account from another tab: retry too
+  assert.deepEqual(pruneNewGoals(list, ["NewA"], now).map((g) => g.address), ["Theirs"]);
+});

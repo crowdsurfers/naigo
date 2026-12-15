@@ -7,7 +7,7 @@ import QRCode from "qrcode";
 import { useRates } from "@/lib/useRates";
 import { buildPlan, fmt, nairaProtected, rateAt } from "@/lib/rates";
 import { buildDepositTx, buildWithdrawTx, confirmTx, fetchActivity, fetchGoal, fetchWalletBalance, NotAGoalError, type Activity, type Goal } from "@/lib/goals";
-import { withRetry } from "@/lib/retry";
+import { GOAL_RETRY_DELAYS, withRetry } from "@/lib/retry";
 import { depositProblem, floorCents, prefillAmount } from "@/lib/deposit";
 import { CLUSTER, explorerAddr, explorerTx } from "@/lib/config";
 import { currencyInfo, fmtMoney } from "@/lib/currencies";
@@ -46,7 +46,7 @@ export default function GoalPage() {
       // ~15 s in all. Only "not a goal" answers are final; anything else (account, signatures or the
       // creation tx not visible yet, a flaky RPC call) is retried before we give up.
       g = await withRetry(() => fetchGoal(connection, address), {
-        delays: [1000, 1500, 2500, 4000, 6000],
+        delays: GOAL_RETRY_DELAYS,
         shouldRetry: (e) => !(e instanceof NotAGoalError),
         onRetry: () => setPending(true),
       });
