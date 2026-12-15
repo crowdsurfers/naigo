@@ -38,16 +38,33 @@ function lastTs(history: RatePoint[]): number {
   return history[history.length - 1][0];
 }
 
-/** Daily log-return mean (drift) and standard deviation over the last `days`. */
+/**
+ * One point per UTC day: the last point seen that day (so the live spot /api/rates appends replaces
+ * CoinGecko's point for today). Sorted ascending; non-positive rates dropped.
+ */
+export function dailyResample(history: RatePoint[]): RatePoint[] {
+  const byDay = new Map<number, RatePoint>();
+  for (const p of [...history].sort((a, b) => a[0] - b[0])) {
+    if (p[1] > 0) byDay.set(Math.floor(p[0] / DAY), p);
+  }
+  return [...byDay.values()];
+}
+
+/** Pairs closer than this are ignored: a tiny gap would turn a small price difference into a huge daily rate. */
+const MIN_PAIR_GAP = DAY / 2;
+
+/** Daily log-return mean (drift) and standard deviation over the last `days`, from daily-resampled prices. */
 export function driftAndVol(history: RatePoint[], days = 90): { mu: number; sigma: number } {
-  const end = lastTs(history);
-  const window = history.filter(([t]) => t >= end - days * DAY);
+  const daily = dailyResample(history);
+  if (daily.length === 0) return { mu: 0, sigma: 0 };
+  const end = lastTs(daily);
+  const window = daily.filter(([t]) => t >= end - days * DAY);
   const rets: number[] = [];
   for (let i = 1; i < window.length; i++) {
-    const dtDays = (window[i][0] - window[i - 1][0]) / DAY;
-    if (dtDays <= 0) continue;
-    // normalise to per-day so irregular spacing doesn't skew things
-    rets.push(Math.log(window[i][1] / window[i - 1][1]) / dtDays);
+    const gap = window[i][0] - window[i - 1][0];
+    if (gap < MIN_PAIR_GAP) continue;
+    // normalise to per-day so a missing day doesn't skew things
+    rets.push(Math.log(window[i][1] / window[i - 1][1]) / (gap / DAY));
   }
   if (rets.length < 2) return { mu: 0, sigma: 0 };
   const mu = rets.reduce((a, b) => a + b, 0) / rets.length;
