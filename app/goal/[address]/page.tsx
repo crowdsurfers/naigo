@@ -6,7 +6,8 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import QRCode from "qrcode";
 import { useRates } from "@/lib/useRates";
 import { buildPlan, fmt, nairaProtected, rateAt } from "@/lib/rates";
-import { buildDepositTx, buildWithdrawTx, confirmTx, fetchActivity, fetchGoal, fetchWalletBalance, type Activity, type Goal } from "@/lib/goals";
+import { buildDepositTx, buildWithdrawTx, confirmTx, fetchActivity, fetchGoal, fetchWalletBalance, NotAGoalError, type Activity, type Goal } from "@/lib/goals";
+import { withRetry } from "@/lib/retry";
 import { depositProblem, floorCents, prefillAmount } from "@/lib/deposit";
 import { CLUSTER, explorerAddr, explorerTx } from "@/lib/config";
 import { currencyInfo, fmtMoney } from "@/lib/currencies";
@@ -31,14 +32,40 @@ export default function GoalPage() {
   const seen = useRef<Set<string> | null>(null);
   const [fresh, setFresh] = useState<Set<string>>(new Set());
 
+  // true while we retry a goal the RPC can't see yet (normal for a few seconds after it's created)
+  const [pending, setPending] = useState(false);
+  // a Refresh that failed while the goal is already on screen: keep the page, show a note
+  const [refreshErr, setRefreshErr] = useState<string | null>(null);
+  const shown = useRef(false);
+
   const load = useCallback(async () => {
+    setErr(null);
+    setRefreshErr(null);
+    let g: Goal;
     try {
-      setErr(null);
-      const g = await fetchGoal(connection, address);
-      setGoal(g);
+      // ~15 s in all. Only "not a goal" answers are final; anything else (account, signatures or the
+      // creation tx not visible yet, a flaky RPC call) is retried before we give up.
+      g = await withRetry(() => fetchGoal(connection, address), {
+        delays: [1000, 1500, 2500, 4000, 6000],
+        shouldRetry: (e) => !(e instanceof NotAGoalError),
+        onRetry: () => setPending(true),
+      });
+    } catch (e) {
+      const m = e instanceof NotAGoalError
+        ? e.message
+        : `Goal not found on Solana ${CLUSTER}. If you just created it, give it a few seconds and press Try again.`;
+      if (shown.current) setRefreshErr(`Couldn't refresh: ${(e as Error).message}`);
+      else setErr(m);
+      return;
+    } finally {
+      setPending(false);
+    }
+    shown.current = true;
+    setGoal(g);
+    try {
       setActivity(await fetchActivity(connection, g));
     } catch (e) {
-      setErr((e as Error).message);
+      setRefreshErr(`Couldn't read activity: ${(e as Error).message}`);
     }
   }, [connection, address]);
 
@@ -73,8 +100,17 @@ export default function GoalPage() {
   const deposits = (activity ?? []).filter((a) => a.amount > 0).map((a) => ({ ts: a.ts, usdc: a.amount }));
   const protectedLocal = h && deposits.length ? nairaProtected(h, deposits) : null;
 
-  if (err) return <section className="card"><p className="error">{err}</p></section>;
-  if (!goal) return <div className="loading small muted"><Dots /> Loading goal from the chain</div>;
+  if (err) return (
+    <section className="card">
+      <p className="error">{err}</p>
+      <button className="ghost" onClick={load}>Try again</button>
+    </section>
+  );
+  if (!goal) return (
+    <div className="loading small muted" aria-live="polite">
+      <Dots /> {pending ? "Loading your new goal from Solana…" : "Loading goal from the chain"}
+    </div>
+  );
 
   const isOwner = publicKey?.toBase58() === goal.owner;
   const cur = goal.meta.cur;
@@ -150,7 +186,8 @@ export default function GoalPage() {
       {isOwner && <Withdraw goal={goal} onDone={(closed) => (closed ? celebrate("out") : load().then(() => celebrate("out")))} />}
 
       <section className="card">
-        <div className="row between" style={{ marginBottom: 8 }}><h2 style={{ margin: 0 }}>Activity</h2><button className="ghost" onClick={load}>Refresh</button></div>
+        <div className="row between" style={{ marginBottom: 8 }}><h2 style={{ margin: 0 }}>Activity</h2><button className="ghost" onClick={load} disabled={pending}>{pending ? <><Spinner /> Loading from Solana…</> : "Refresh"}</button></div>
+        {refreshErr && <p className="error small">{refreshErr}</p>}
         {activity === null && <div className="loading small muted"><Dots /> Reading transactions</div>}
         {activity?.length === 0 && <p className="muted small">No deposits yet. Share the link above so family can chip in.</p>}
         <ul className="activity">

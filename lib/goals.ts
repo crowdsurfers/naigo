@@ -54,6 +54,15 @@ export interface Activity {
   note: string | null;
 }
 
+/**
+ * The goal can't be read *yet*: the account, its signature list or its creation transaction isn't visible
+ * on the RPC node we hit. Normal for a few seconds right after creation (nodes behind a load balancer and
+ * the transaction-history index lag the confirmed tip), so callers retry before saying "not found".
+ */
+export class GoalNotReadyError extends Error {}
+/** The address is definitely not one of our goals: retrying won't help. */
+export class NotAGoalError extends Error {}
+
 function memoIx(signer: PublicKey, text: string) {
   return new TransactionInstruction({
     programId: MEMO_PROGRAM_ID,
@@ -164,12 +173,12 @@ async function fetchMeta(
   goal: PublicKey,
   owner: string,
   mint: string,
-): Promise<{ meta: FullGoalMeta; createdTs: number } | null> {
+): Promise<{ meta: FullGoalMeta; createdTs: number } | "pending" | null> {
   const sigs = await conn.getSignaturesForAddress(goal, { limit: 1000 });
   const oldest = sigs[sigs.length - 1];
-  if (!oldest) return null;
+  if (!oldest) return "pending"; // the account exists, so its creation tx exists: not indexed yet
   const tx = await conn.getParsedTransaction(oldest.signature, { maxSupportedTransactionVersion: 0 });
-  if (!tx) return null;
+  if (!tx) return "pending";
   // Anyone can open a token account with someone else as its owner and add our memo.
   // A real goal's creation tx is signed by the owner (createAccountWithSeed base = owner).
   const ownerSigned = tx.transaction.message.accountKeys.some((k) => k.signer && k.pubkey.toBase58() === owner);
@@ -183,14 +192,21 @@ async function fetchMeta(
 }
 
 export async function fetchGoal(conn: Connection, address: string): Promise<Goal> {
-  const goal = new PublicKey(address);
+  let goal: PublicKey;
+  try {
+    goal = new PublicKey(address);
+  } catch {
+    throw new NotAGoalError("That isn't a valid goal address.");
+  }
   const info = await conn.getParsedAccountInfo(goal);
   const data = info.value?.data;
-  if (!data || !("parsed" in data)) throw new Error("Goal not found on this network.");
+  if (!info.value) throw new GoalNotReadyError(`Goal not found on Solana ${CLUSTER}.`);
+  if (!data || !("parsed" in data) || data.parsed.type !== "account") throw new NotAGoalError("That address is not a stablecoin goal on this network.");
   const parsed = data.parsed.info;
-  if (!assetByMint(parsed.mint)) throw new Error("That address is not a stablecoin goal on this network.");
+  if (!assetByMint(parsed.mint)) throw new NotAGoalError("That address is not a stablecoin goal on this network.");
   const m = await fetchMeta(conn, goal, parsed.owner, parsed.mint);
-  if (!m) throw new Error("That account was not created by this app.");
+  if (m === "pending") throw new GoalNotReadyError("This goal's creation transaction isn't visible on Solana yet.");
+  if (!m) throw new NotAGoalError("That account was not created by this app.");
   return {
     address,
     owner: parsed.owner,
@@ -210,7 +226,7 @@ export async function fetchGoalsForOwner(conn: Connection, owner: PublicKey): Pr
   for (const a of candidates) {
     const info = a.account.data.parsed.info;
     const m = await fetchMeta(conn, a.pubkey, owner.toBase58(), info.mint);
-    if (!m) continue;
+    if (!m || m === "pending") continue;
     goals.push({
       address: a.pubkey.toBase58(),
       owner: owner.toBase58(),
