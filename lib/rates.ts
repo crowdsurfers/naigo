@@ -5,7 +5,7 @@
 export type RatePoint = [timestampMs: number, ngnPerUsdc: number];
 
 export type GoalMode = "dollar" | "naira";
-// "dollar": the thing being saved for is effectively priced in the stablecoin's currency (a used car,
+// "dollar": the thing being saved for is effectively priced in the stablecoin's currency (a phone,
 //           a laptop, fees abroad). Its local price rises when the local currency falls, so the
 //           stablecoin target is fixed. (For EURC goals this means "follows the euro".)
 // "naira":  the price is fixed in naira (e.g. agreed rent). Holding USDC carries risk if the

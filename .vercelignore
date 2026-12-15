@@ -1,0 +1,14 @@
+# Vercel CLI uploads ignore THIS file, not .gitignore. Keep secrets and local-only folders out of deployments.
+.env*
+!.env.example
+*.env
+.secrets/
+design-refs/
+.claude/
+.taste-skill/
+.next/
+.next-build/
+node_modules/
+*.tsbuildinfo
+.DS_Store
+.git/

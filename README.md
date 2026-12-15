@@ -4,11 +4,11 @@
 
 **Long Tail hackathon (CoinGecko API × Superteam), Consumer Apps track**
 
-People in high-inflation economies save for things whose local price keeps rising: a used car deposit, a laptop, school fees, next year's rent. Savings kept in naira, pesos, lira or rupees lose value as the currency falls. Naigo (built first for Nigeria, now for any supported currency) lets you:
+People in high-inflation economies save for things whose local price keeps rising: a big purchase, a laptop, school fees, next year's rent. Savings kept in naira, pesos, lira or rupees lose value as the currency falls. Naigo (built first for Nigeria, now for any supported currency) lets you:
 
 1. **Create a savings goal on Solana.** Each goal gets its own stablecoin account (USDC by default, or EURC / USDT). Your wallet is the only authority on it: the app never holds funds and there is no custom program to trust.
 2. **Get a weekly plan from live exchange-rate data.** CoinGecko's history of your currency against the goal's stablecoin (one year of daily data plus the live price) gives the trend and volatility. The app turns that into a weekly top-up amount and the expected local cost on the due date.
-   - *Follows the dollar / euro* (cars, gadgets, fees abroad): the stablecoin target is fixed when you create the goal, and the app shows how the local price keeps climbing.
+   - *Follows the dollar / euro* (phones, laptops, fees abroad): the stablecoin target is fixed when you create the goal, and the app shows how the local price keeps climbing.
    - *Fixed in your currency* (agreed rent): the target includes a one-standard-deviation buffer in case your currency strengthens before the due date.
 3. **Let family contribute.** Share the goal link on WhatsApp. Relatives enter an amount in the goal's currency and send the stablecoin from any wallet, or scan the **Solana Pay** QR (transaction request) with Phantom, Solflare or a Seeker.
 4. **See what you protected.** Each deposit is valued at the exchange rate on the day it went in and compared with today's rate, giving the local value kept compared with holding cash.

@@ -1,7 +1,7 @@
 "use client";
 // "Check a wallet against this goal": reads any wallet's MAINNET holdings (read-only) through
 // /api/wallet-check, then scores them against what this goal still needs (lib/readiness.ts).
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey } from "@solana/web3.js";
 import { fmt, type GoalMode, type RatePoint } from "@/lib/rates";
@@ -45,6 +45,13 @@ export default function WalletCheck({
   mode,
   onLockIn,
   autoCheck,
+  id = "wallet-check",
+  heading = "Is a wallet ready for this goal?",
+  intro = "Could these holdings pay what the goal still needs, today and after a bad week? Nothing is signed.",
+  fields,
+  checkLabel = "Check wallet",
+  canCheck = true,
+  action,
 }: {
   remaining: number; // what the goal still needs, in its stablecoin
   localPerAsset: number; // today's local-currency price of 1 unit of the stablecoin
@@ -54,8 +61,16 @@ export default function WalletCheck({
   cur: string;
   asset: AssetId;
   mode: GoalMode;
-  onLockIn: (amount: number) => void;
+  onLockIn?: (amount: number) => void; // goal page: "Lock it in" pre-fills the deposit
   autoCheck?: string; // check this address as soon as the component mounts
+  // Home page ("Can your wallet cover it?") reuses everything below with its own inputs and action.
+  id?: string;
+  heading?: string;
+  intro?: string;
+  fields?: ReactNode; // extra inputs between the address and the button
+  checkLabel?: string;
+  canCheck?: boolean; // e.g. false until an amount is entered
+  action?: ReactNode; // replaces "Lock it in" under the results
 }) {
   const { publicKey } = useWallet();
   const [addr, setAddr] = useState("");
@@ -152,19 +167,36 @@ export default function WalletCheck({
   }, [data]);
 
   return (
-    <section className="card" id="wallet-check">
+    <section className="card" id={id}>
       <div className="row between" style={{ marginBottom: 6 }}>
-        <h2 style={{ margin: 0 }}>Is a wallet ready for this goal?</h2>
+        <h2 style={{ margin: 0 }}>{heading}</h2>
         <span className="pill accent">Solana mainnet · read-only</span>
       </div>
-      <p className="muted small" style={{ marginTop: 0 }}>Could these holdings pay what the goal still needs, today and after a bad week? Nothing is signed.</p>
-      <div className="row">
-        <input className="grow" value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Paste any Solana wallet address" spellCheck={false} aria-label="Solana wallet address" />
-        <button disabled={busy || !addr.trim()} onClick={() => check()}>{busy ? <><Spinner /> Checking</> : "Check wallet"}</button>
-        {publicKey && addr !== publicKey.toBase58() && (
-          <button className="ghost" onClick={() => { setAddr(publicKey.toBase58()); check(publicKey.toBase58()); }}>Use my wallet</button>
-        )}
-      </div>
+      <p className="muted small" style={{ marginTop: 0 }}>{intro}</p>
+      {fields ? (
+        // home layout: address, then the goal's own fields, then the button
+        <>
+          <div className="field">
+            <label htmlFor={`${id}-addr`}>Wallet address</label>
+            <input id={`${id}-addr`} value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="e.g. paste any Solana wallet address" spellCheck={false} autoComplete="off" />
+          </div>
+          {fields}
+          <div className="row">
+            <button disabled={busy || !addr.trim() || !canCheck} onClick={() => check()}>{busy ? <><Spinner /> Checking</> : checkLabel}</button>
+            {publicKey && addr !== publicKey.toBase58() && (
+              <button className="ghost" onClick={() => setAddr(publicKey.toBase58())}>Use my wallet</button>
+            )}
+          </div>
+        </>
+      ) : (
+        <div className="row">
+          <input className="grow" value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Paste any Solana wallet address" spellCheck={false} aria-label="Solana wallet address" />
+          <button disabled={busy || !addr.trim() || !canCheck} onClick={() => check()}>{busy ? <><Spinner /> Checking</> : checkLabel}</button>
+          {publicKey && addr !== publicKey.toBase58() && (
+            <button className="ghost" onClick={() => { setAddr(publicKey.toBase58()); check(publicKey.toBase58()); }}>Use my wallet</button>
+          )}
+        </div>
+      )}
       {busy && (
         <div className="loading small" aria-live="polite" style={{ marginTop: 14 }}>
           <Dots /> <span>{stage ?? "Checking"}</span> <span className="muted tiny">up to 20 s</span>
@@ -229,7 +261,8 @@ export default function WalletCheck({
             </div>
           )}
 
-          {r.lockInUsdc > 0 && (
+          {action}
+          {!action && onLockIn && r.lockInUsdc > 0 && (
             <div className="action">
               {CLUSTER === "devnet" ? (
                 <>

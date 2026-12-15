@@ -54,7 +54,7 @@ test("assets: devnet = Test USDC + EURC (no USDT); mainnet = USDC, EURC, USDT", 
 });
 
 test("goal memo: old memos default to ngn + USDC; cur/asset round-trip; bad values rejected", () => {
-  const old = parseGoalMeta('{"app":"nairagoals","v":1,"name":"Car","mode":"dollar","targetNgn":3500000,"due":1800000000000,"rate":1500}');
+  const old = parseGoalMeta('{"app":"nairagoals","v":1,"name":"My savings goal","mode":"dollar","targetNgn":3500000,"due":1800000000000,"rate":1500}');
   assert.equal(old?.cur, "ngn");
   assert.equal(old?.asset, "USDC");
   const memo = goalMemo({ name: "Rent", mode: "naira", targetNgn: 900000, due: 1800000000000, rate: 1700, cur: "ars", asset: "EURC" });

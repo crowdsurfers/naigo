@@ -70,7 +70,7 @@ Use a desktop browser and a phone (about 390px wide).
 - [ ] Browser DevTools → Network: no request to `coingecko.com` or `mainnet` RPC from the browser (only `/api/rates`, `/api/wallet-check`). Sources/search for `helius`: only the devnet URL with key A.
 - [ ] `https://<domain>/api/rates?currency=kes` → 400; `?currency=ngn&asset=USDC` → 200.
 - [ ] Connect Phantom (devnet) → **Get 50 test USDC** → balance arrives.
-- [ ] Create a goal ("Used car deposit", NGN, USDC) → transaction link opens on Solana Explorer (devnet).
+- [ ] Create a goal ("My savings goal", NGN, USDC) → transaction link opens on Solana Explorer (devnet).
 - [ ] Deposit from the goal page → Activity shows it, with the rate then vs now.
 - [ ] Open the goal link in a second wallet/browser → contribute with note "From Mum".
 - [ ] Solana Pay QR scans in Phantom mobile (devnet) and the payment lands.

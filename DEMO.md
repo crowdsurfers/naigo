@@ -11,14 +11,14 @@ Legend: 🦎 **[CoinGecko]** = point at CoinGecko-powered data · ◎ **[Solana]
 ---
 
 ### 0:00–0:20 · Hook
-> "**Naigo makes sure your currency can't eat your car deposit.**
-> If you save for a used car in naira, every time the naira slides, the car gets further away. Naigo lets you save in dollars, in your own wallet, while planning in your own currency."
+> "**Naigo makes sure your currency can't eat your savings goal.**
+> If you save for something big in naira, every time the naira slides, the goal gets further away. Naigo lets you save in dollars, in your own wallet, while planning in your own currency."
 
 - Home page: point at the tiles: 1 USDC in naira today, naira vs dollar over 30 days and 1 year, and "₦100,000 saved a year ago" → what it buys now. 🦎 **[CoinGecko]**: "live rates and a year of history from CoinGecko."
 - Flick the currency picker to ARS or TRY and back: "works for any currency CoinGecko supports."
 
 ### 0:20–0:50 · Create a goal
-- Connect Phantom. *New goal*: **"Used car deposit"**, plan in **NGN**, save in **USDC**, cost ₦3,500,000, due in 6 months, *Follows the dollar*.
+- Connect Phantom. *New goal*: **"My savings goal"**, plan in **NGN**, save in **USDC**, cost ₦3,500,000, due in 6 months, *Follows the dollar*.
 - Point at "≈ X test USDC at today's rate" 🦎 **[CoinGecko]**.
 - **Create goal on Solana** → approve → open "View transaction". ◎ **[Solana]**: "That's a token account only my wallet controls. The goal's details are in a memo, so there's no database and no custom program. The app never holds the money."
 
@@ -46,7 +46,7 @@ Legend: 🦎 **[CoinGecko]** = point at CoinGecko-powered data · ◎ **[Solana]
 ### 2:45–3:00 · Withdraw and close
 - *Withdraw to your wallet* → **Withdraw all & close goal** → confirm. ◎ **[Solana]**: show the transaction: the money goes back to my wallet and the account rent is refunded.
 - Close:
-  > "Your keys, your money, planned in your currency. Naigo: CoinGecko data, Solana rails, and a car deposit your currency can't eat."
+  > "Your keys, your money, planned in your currency. Naigo: CoinGecko data, Solana rails, and savings your currency can't eat."
 
 ---
 

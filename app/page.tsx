@@ -16,6 +16,7 @@ import { assetInfo, type AssetId } from "@/lib/assets";
 import { assetLabel, modeLabel, pegWarning, planWords } from "@/lib/goalText";
 import { Check, CountUp, CurrencySelect, Dots, FaucetButton, PegWarning, Ring, Spinner, WalletButton } from "./ui";
 import HeroChart, { AMOUNT, C_CUR, C_USDC, heroSeries } from "./HeroChart";
+import HomeCheck from "./HomeCheck";
 
 const usd = (n: number) => `$${fmt(n, n < 100 ? 2 : 0)}`;
 
@@ -39,7 +40,8 @@ export default function Home() {
   const [goals, setGoals] = useState<Goal[] | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
-  const [wantForm, setWantForm] = useState(false);
+  // "Protect this goal →" from the wallet check pre-fills the form (n bumps so a repeat click re-applies)
+  const [prefill, setPrefill] = useState<{ name: string; target: string; n: number } | null>(null);
   const formRef = useRef<HTMLElement>(null);
 
   // goals created moments ago that the RPC doesn't show yet: we keep retrying, as on the goal page
@@ -84,18 +86,10 @@ export default function Home() {
     setFormOpen(true);
     setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
   }, []);
-  // the one way in: "Protect a goal" (connects a wallet first if needed, then opens the form)
+  // "Protect a goal" opens the form straight away; a wallet is asked for only at "Create goal"
   function protect() {
-    if (publicKey) return openForm();
-    setWantForm(true);
-    openWalletModal(true);
+    openForm();
   }
-  useEffect(() => {
-    if (publicKey && wantForm) {
-      setWantForm(false);
-      openForm();
-    }
-  }, [publicKey, wantForm, openForm]);
 
   const name = currencyInfo(cur).name;
   const h = rates && rates.currency === cur ? rates.history : null;
@@ -123,6 +117,7 @@ export default function Home() {
           <button className="cta" onClick={protect}>Protect a goal →</button>
           <CurrencySelect value={cur} options={rates?.currencies ?? []} onChange={(c) => { setCur(c); pickCurrency(c); }} label="" />
         </div>
+        <p className="muted small" style={{ margin: "12px 0 0" }}>No wallet needed to check. Connect only when you want to save.</p>
         {story && (
           <>
             <div className="keynums">
@@ -140,13 +135,19 @@ export default function Home() {
         )}
       </section>
 
-      {formOpen && publicKey && (
+      <HomeCheck
+        cur={cur}
+        rates={rates && rates.currency === cur ? rates : null}
+        onProtect={(g) => { setPrefill((p) => ({ ...g, n: (p?.n ?? 0) + 1 })); openForm(); }}
+      />
+
+      {formOpen && (
         <section className="card formcard" ref={formRef} id="new-goal">
           <div className="row between">
             <h2 style={{ margin: 0 }}>Protect a goal</h2>
             <button className="ghost" onClick={() => setFormOpen(false)} aria-label="Close the form">Close</button>
           </div>
-          <NewGoal cur={cur} currencies={rates?.currencies ?? []} onCur={(c) => { setCur(c); pickCurrency(c); }} send={sendTransaction} />
+          <NewGoal cur={cur} currencies={rates?.currencies ?? []} onCur={(c) => { setCur(c); pickCurrency(c); }} send={sendTransaction} prefill={prefill} />
         </section>
       )}
 
@@ -206,11 +207,13 @@ function NewGoal({
   currencies,
   onCur,
   send,
+  prefill,
 }: {
   cur: string;
   currencies: string[];
   onCur: (c: string) => void;
   send: ReturnType<typeof useWallet>["sendTransaction"];
+  prefill: { name: string; target: string; n: number } | null;
 }) {
   const router = useRouter();
   const { connection } = useConnection();
@@ -224,6 +227,13 @@ function NewGoal({
   const [mode, setMode] = useState<GoalMode>("dollar");
   const [busy, setBusy] = useState<false | "sign" | "confirm" | "done">(false);
   const [msg, setMsg] = useState<React.ReactNode>(null);
+  const { setVisible: openWalletModal } = useWalletModal();
+  useEffect(() => {
+    if (!prefill) return;
+    if (prefill.name) setName(prefill.name);
+    if (prefill.target) setTarget(prefill.target);
+    setMode("dollar"); // the wallet check assumed "follows the dollar"
+  }, [prefill]);
 
   // the goal is created with the live rate for exactly this currency + coin
   const live = rates && rates.currency === cur && rates.asset === asset && rates.history.length ? rates : null;
@@ -266,7 +276,7 @@ function NewGoal({
   return (
     <div style={{ marginTop: 20 }}>
       <label>What are you saving for?
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Used car deposit" maxLength={60} />
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. A big purchase" maxLength={60} />
       </label>
       <div className="formgrid">
         <label>What does it cost today? ({cur.toUpperCase()})
@@ -299,7 +309,7 @@ function NewGoal({
       <fieldset style={{ marginTop: 14 }}>
         <legend>How is it priced?</legend>
         <label className="radio"><input type="radio" checked={mode === "dollar"} onChange={() => setMode("dollar")} />
-          <span><b>Follows the {peg}</b><br /><span className="muted small">Cars, phones, fees abroad: the {curName} price rises when the {curName} falls.</span></span>
+          <span><b>Follows the {peg}</b><br /><span className="muted small">Phones, laptops, fees abroad: the {curName} price rises when the {curName} falls.</span></span>
         </label>
         <label className="radio"><input type="radio" checked={mode === "naira"} onChange={() => setMode("naira")} />
           <span><b>Fixed in {curName}</b><br /><span className="muted small">Rent already agreed, say. We add a safety buffer.</span></span>
@@ -307,12 +317,19 @@ function NewGoal({
       </fieldset>
       {rateError && <p className={rateError === RATES_RETRYING ? "muted small" : "error"}>{rateError}</p>}
       <div className="action">
+        {!publicKey ? (
+          <>
+            <button className="cta" onClick={() => openWalletModal(true)}>Connect a wallet to create</button>
+            <span className="muted small">Your goal lives in your own wallet, so we need one to create it.</span>
+          </>
+        ) : (
         <button className={`cta ${busy === "done" ? "is-done" : ""}`} disabled={!valid || !!busy} onClick={create} aria-live="polite">
           {busy === "sign" ? <><Spinner /> Confirm in your wallet</>
             : busy === "confirm" ? <><Spinner /> Creating on Solana</>
             : busy === "done" ? <><Check /> Created</>
             : !spot ? "Loading rates…" : "Create goal on Solana"}
         </button>
+        )}
         <span className="muted small">Creates a {assetLabel(asset, CLUSTER)} account only your wallet controls (~0.002 SOL rent, returned when you close it).</span>
       </div>
       {msg && <p>{msg}</p>}
