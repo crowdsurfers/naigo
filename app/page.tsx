@@ -12,7 +12,7 @@ import { CLUSTER } from "@/lib/config";
 import { DEFAULT_CURRENCY, currencyInfo, fmtMoney, parseCurrency } from "@/lib/currencies";
 import { assetInfo, type AssetId } from "@/lib/assets";
 import { assetLabel, modeLabel, pegWarning, planWords } from "@/lib/goalText";
-import { CountUp, CurrencySelect, Dots, FaucetButton, PegWarning, Ring, WalletButton } from "./ui";
+import { Check, CountUp, CurrencySelect, Dots, FaucetButton, PegWarning, Ring, Spinner, WalletButton } from "./ui";
 import HeroChart, { AMOUNT, C_CUR, C_USDC, heroSeries } from "./HeroChart";
 
 const usd = (n: number) => `$${fmt(n, n < 100 ? 2 : 0)}`;
@@ -194,7 +194,7 @@ function NewGoal({
   const [target, setTarget] = useState("");
   const [due, setDue] = useState("");
   const [mode, setMode] = useState<GoalMode>("dollar");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<false | "sign" | "confirm" | "done">(false);
   const [msg, setMsg] = useState<React.ReactNode>(null);
 
   // the goal is created with the live rate for exactly this currency + coin
@@ -210,7 +210,7 @@ function NewGoal({
 
   async function create() {
     if (!publicKey || !valid || !spot) return;
-    setBusy(true);
+    setBusy("sign");
     setMsg(null);
     try {
       const { tx, goal } = await buildCreateGoalTx(connection, publicKey, {
@@ -223,7 +223,9 @@ function NewGoal({
         asset,
       });
       const sig = await send(tx, connection);
+      setBusy("confirm");
       await confirmTx(connection, sig, tx);
+      setBusy("done");
       setMsg(<>Goal created. Opening it…</>);
       router.push(`/goal/${goal.toBase58()}`);
     } catch (e) {
@@ -276,8 +278,11 @@ function NewGoal({
       </fieldset>
       {rateError && <p className="error">Rates unavailable: {rateError}</p>}
       <div className="action">
-        <button className="cta" disabled={!valid || busy} onClick={create}>
-          {busy ? <><Dots /> Confirm in your wallet</> : !spot ? "Loading rates…" : "Create goal on Solana"}
+        <button className={`cta ${busy === "done" ? "is-done" : ""}`} disabled={!valid || !!busy} onClick={create} aria-live="polite">
+          {busy === "sign" ? <><Spinner /> Confirm in your wallet</>
+            : busy === "confirm" ? <><Spinner /> Creating on Solana</>
+            : busy === "done" ? <><Check /> Created</>
+            : !spot ? "Loading rates…" : "Create goal on Solana"}
         </button>
         <span className="muted small">Creates a {assetLabel(asset, CLUSTER)} account only your wallet controls (~0.002 SOL rent, returned when you close it).</span>
       </div>

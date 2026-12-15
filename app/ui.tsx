@@ -43,7 +43,7 @@ function reducedMotion() {
 }
 
 /** A number that counts up from 0 (or its previous value) when it appears or changes. */
-export function CountUp({ value, format, ms = 900 }: { value: number; format: (n: number) => string; ms?: number }) {
+export function CountUp({ value, format, ms = 600 }: { value: number; format: (n: number) => string; ms?: number }) {
   const [shown, setShown] = useState(value);
   const from = useRef(0);
   useIsoLayoutEffect(() => {
@@ -73,7 +73,7 @@ export function CountUp({ value, format, ms = 900 }: { value: number; format: (n
 }
 
 /** Circular progress (0..1) that sweeps in on mount. */
-export function Ring({ value, size = 120, stroke = 10, children }: { value: number; size?: number; stroke?: number; children?: React.ReactNode }) {
+export function Ring({ value, size = 120, stroke = 10, children, overlay }: { value: number; size?: number; stroke?: number; children?: React.ReactNode; overlay?: React.ReactNode }) {
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const v = Math.max(0, Math.min(1, value || 0));
@@ -92,7 +92,63 @@ export function Ring({ value, size = 120, stroke = 10, children }: { value: numb
         />
       </svg>
       <div className="center">{children}</div>
+      {overlay}
     </div>
+  );
+}
+
+export const prefersReducedMotion = reducedMotion;
+
+/** Smooth-scrolls to an element (instantly under reduced motion). */
+export function scrollToEl(id: string) {
+  document.getElementById(id)?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+}
+
+export function Spinner() {
+  return <span className="spinner" aria-hidden />;
+}
+
+export function Check() {
+  return (
+    <svg className="checkmark" width="16" height="16" viewBox="0 0 16 16" aria-hidden>
+      <path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" pathLength={1} />
+    </svg>
+  );
+}
+
+/** A short "done" state for buttons: flash() turns it on for `ms`. */
+export function useFlash(ms = 1400): [boolean, () => void] {
+  const [on, setOn] = useState(false);
+  const t = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (t.current) clearTimeout(t.current); }, []);
+  return [
+    on,
+    () => {
+      setOn(true);
+      if (t.current) clearTimeout(t.current);
+      t.current = setTimeout(() => setOn(false), ms);
+    },
+  ];
+}
+
+/**
+ * A short burst from the progress ring: lime coins/sparks flying out on a deposit ("in"),
+ * a few muted ones settling inward on a withdrawal ("out"). Replays when `n` changes. Hidden under reduced motion.
+ */
+export function Burst({ n, kind }: { n: number; kind: "in" | "out" }) {
+  if (!n) return null;
+  const count = kind === "in" ? 12 : 6;
+  return (
+    <span key={n} className={`burst ${kind}`} aria-hidden>
+      {Array.from({ length: count }, (_, i) => {
+        const a = (i / count) * Math.PI * 2 + (n % 3) * 0.4;
+        const d = kind === "in" ? 70 + (i % 3) * 16 : 46;
+        return (
+          <i key={i} className={i % 3 === 0 ? "coin" : undefined}
+            style={{ "--dx": `${Math.cos(a) * d}px`, "--dy": `${Math.sin(a) * d}px`, animationDelay: `${(i % 4) * 25}ms` } as React.CSSProperties} />
+        );
+      })}
+    </span>
   );
 }
 
@@ -141,6 +197,7 @@ export function DataBadge() {
 export function FaucetButton({ onDone }: { onDone?: () => void }) {
   const { publicKey } = useWallet();
   const [busy, setBusy] = useState(false);
+  const [done, flashDone] = useFlash();
   const [msg, setMsg] = useState<React.ReactNode>(null);
   if (CLUSTER !== "devnet" || !publicKey) return null;
   const addr = publicKey.toBase58();
@@ -156,6 +213,7 @@ export function FaucetButton({ onDone }: { onDone?: () => void }) {
       });
       const j = await res.json();
       if (!res.ok) throw new Error(j.error ?? `Faucet error ${res.status}`);
+      flashDone();
       setMsg(<>{j.amount} test USDC moved to your wallet ({addr.slice(0, 4)}…{addr.slice(-4)}). <a href={explorerTx(j.signature)} target="_blank" rel="noreferrer">View transaction</a></>);
       onDone?.();
     } catch (e) {
@@ -167,7 +225,7 @@ export function FaucetButton({ onDone }: { onDone?: () => void }) {
 
   return (
     <div className="action">
-      <button className="ghost" disabled={busy} onClick={get}>{busy ? <><Dots /> Minting</> : "Get 50 test USDC"}</button>
+      <button className={`ghost ${done ? "is-done" : ""}`} disabled={busy} onClick={get}>{busy ? <><Spinner /> Minting</> : done ? <><Check /> Received</> : "Get 50 test USDC"}</button>
       <span className="muted tiny">Devnet test money — not real</span>
       {msg && <p className="small" style={{ margin: 0 }}>{msg}</p>}
     </div>

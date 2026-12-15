@@ -98,12 +98,12 @@ export default function StressChart({ result, asset = "USDC" }: { result: Stress
           {xTicks.map((i) => (
             <text key={i} x={x(i)} y={H - 8} textAnchor={i === 0 ? "start" : i === s.length - 1 ? "end" : "middle"} className="axis">{day(s[i].ts)}</text>
           ))}
-          <path d={area} fill={C_WALLET} fillOpacity={0.14} />
+          <path className="fade-in" d={area} fill={C_WALLET} fillOpacity={0.14} />
           <line x1={M.left} x2={M.left + iw} y1={y(1)} y2={y(1)} stroke="var(--text)" strokeOpacity={0.55} strokeWidth={1.5} strokeDasharray="6 5" />
           <text x={M.left + 4} y={y(1) - 6} className="axis">goal 100%</text>
 
-          <path d={path("usdc")} fill="none" stroke={C_USDC} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-          <path d={path("wallet")} fill="none" stroke={C_WALLET} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />
+          <path className="draw" pathLength={1} d={path("usdc")} fill="none" stroke={C_USDC} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+          <path className="draw" pathLength={1} d={path("wallet")} fill="none" stroke={C_WALLET} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />
 
           {/* worst days, ringed in the card colour so they sit cleanly on the lines */}
           <circle cx={x(iWorstU)} cy={y(result.worstUsdc.usdc)} r={5} fill={C_USDC} stroke="var(--card)" strokeWidth={2} />

@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { PublicKey } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
@@ -10,7 +10,7 @@ import { buildDepositTx, buildWithdrawTx, confirmTx, fetchActivity, fetchGoal, t
 import { CLUSTER, explorerAddr, explorerTx } from "@/lib/config";
 import { currencyInfo, fmtMoney } from "@/lib/currencies";
 import { assetLabel, modeLabel, pegWarning, planWords } from "@/lib/goalText";
-import { Callout, CountUp, Dots, FaucetButton, PegWarning, Ring, Stat, WalletButton } from "../../ui";
+import { Burst, Callout, Check, CountUp, Dots, FaucetButton, PegWarning, Ring, Spinner, Stat, WalletButton, scrollToEl, useFlash } from "../../ui";
 import WalletCheck from "./WalletCheck";
 
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
@@ -24,6 +24,11 @@ export default function GoalPage() {
   const [activity, setActivity] = useState<Activity[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [preset, setPreset] = useState<{ amount: number; n: number } | null>(null);
+  const [burst, setBurst] = useState<{ n: number; kind: "in" | "out" }>({ n: 0, kind: "in" });
+  const celebrate = (kind: "in" | "out") => setBurst((b) => ({ n: b.n + 1, kind }));
+  // rows that weren't there on the previous read slide in at the top
+  const seen = useRef<Set<string> | null>(null);
+  const [fresh, setFresh] = useState<Set<string>>(new Set());
 
   const load = useCallback(async () => {
     try {
@@ -39,6 +44,12 @@ export default function GoalPage() {
   useEffect(() => {
     load();
   }, [load]);
+  useEffect(() => {
+    if (!activity) return;
+    const sigs = activity.map((a) => a.sig);
+    if (seen.current) setFresh(new Set(sigs.filter((x) => !seen.current!.has(x))));
+    seen.current = new Set(sigs);
+  }, [activity]);
 
   // only use rates that match this goal's currency + asset (the hook may still hold the defaults)
   const ready = goal && rates && rates.currency === goal.meta.cur && rates.asset === goal.meta.asset ? rates : null;
@@ -75,7 +86,7 @@ export default function GoalPage() {
     <>
       <section className="card">
         <div className="goaltop">
-          <Ring value={progress} size={148} stroke={12}>
+          <Ring value={progress} size={148} stroke={12} overlay={<Burst n={burst.n} kind={burst.kind} />}>
             <div>
               <div style={{ fontSize: "1.9rem" }}><CountUp value={progress * 100} format={(n) => `${Math.round(n)}%`} /></div>
               <div className="muted tiny" style={{ fontWeight: 500 }}>saved</div>
@@ -131,11 +142,11 @@ export default function GoalPage() {
         </div>
       )}
 
-      {plan && <Contribute goal={goal} spot={plan.spot} suggested={plan.weeklyUsdc} preset={preset} onDone={load} />}
+      {plan && <Contribute goal={goal} spot={plan.spot} suggested={plan.weeklyUsdc} preset={preset} onDone={() => load().then(() => celebrate("in"))} />}
 
       <WhereMoneyIs goal={goal} isOwner={isOwner} />
 
-      {isOwner && <Withdraw goal={goal} onDone={load} />}
+      {isOwner && <Withdraw goal={goal} onDone={(closed) => (closed ? celebrate("out") : load().then(() => celebrate("out")))} />}
 
       <section className="card">
         <div className="row between" style={{ marginBottom: 8 }}><h2 style={{ margin: 0 }}>Activity</h2><button className="ghost" onClick={load}>Refresh</button></div>
@@ -143,7 +154,7 @@ export default function GoalPage() {
         {activity?.length === 0 && <p className="muted small">No deposits yet. Share the link above so family can chip in.</p>}
         <ul className="activity">
           {activity?.map((a) => (
-            <li key={a.sig}>
+            <li key={a.sig} className={fresh.has(a.sig) ? "fresh" : undefined}>
               <span className={`dot ${a.amount > 0 ? "in" : "out"}`} aria-hidden>{a.amount > 0 ? "↓" : "↑"}</span>
               <span className="what">
                 <span>
@@ -173,7 +184,7 @@ export default function GoalPage() {
           mode={goal.meta.mode}
           onLockIn={(amount) => {
             setPreset((p) => ({ amount, n: (p?.n ?? 0) + 1 }));
-            document.getElementById("contribute")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            scrollToEl("contribute");
           }}
         />
       )}
@@ -188,9 +199,13 @@ function Contribute({ goal, spot, suggested, preset, onDone }: { goal: Goal; spo
   const sym = assetLabel(goal.meta.asset, CLUSTER);
   const [local, setLocal] = useState(() => String(Math.round((suggested || 10) * spot)));
   const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<false | "sign" | "confirm">(false);
+  const [done, flashDone] = useFlash();
   const [msg, setMsg] = useState<React.ReactNode>(null);
   const [qr, setQr] = useState<string | null>(null);
+  const [qrN, setQrN] = useState(0); // bumps when the QR changes, to pulse it
+  const lastQr = useRef<string | null>(null);
+  const [pulse, setPulse] = useState(0); // bumps on "Lock it in", to pulse the card
   const [pageUrl, setPageUrl] = useState("");
   const [copied, setCopied] = useState(false);
 
@@ -199,7 +214,10 @@ function Contribute({ goal, spot, suggested, preset, onDone }: { goal: Goal; spo
   useEffect(() => setPageUrl(window.location.href.split("?")[0]), []);
   // "Lock it in" from the wallet check pre-fills the amount (in local currency at today's rate)
   useEffect(() => {
-    if (preset) setLocal(String(Math.ceil(preset.amount * spot)));
+    if (preset) {
+      setLocal(String(Math.ceil(preset.amount * spot)));
+      setPulse((n) => n + 1);
+    }
   }, [preset, spot]);
 
   useEffect(() => {
@@ -208,17 +226,23 @@ function Contribute({ goal, spot, suggested, preset, onDone }: { goal: Goal; spo
     api.searchParams.set("goal", goal.address);
     api.searchParams.set("amount", String(amount));
     if (note.trim()) api.searchParams.set("note", note.trim());
-    QRCode.toDataURL(`solana:${encodeURIComponent(api.toString())}`, { margin: 1, width: 220 }).then(setQr);
+    QRCode.toDataURL(`solana:${encodeURIComponent(api.toString())}`, { margin: 1, width: 220 }).then((url) => {
+      if (lastQr.current && lastQr.current !== url) setQrN((n) => n + 1);
+      lastQr.current = url;
+      setQr(url);
+    });
   }, [amount, note, goal.address, pageUrl]);
 
   async function send() {
     if (!publicKey || !(amount > 0)) return;
-    setBusy(true);
+    setBusy("sign");
     setMsg(null);
     try {
       const tx = await buildDepositTx(connection, publicKey, new PublicKey(goal.address), new PublicKey(goal.mint), amount, note);
       const sig = await sendTransaction(tx, connection);
+      setBusy("confirm");
       await confirmTx(connection, sig, tx);
+      flashDone();
       setMsg(<>{fmt(amount, 2)} {sym} moved to “{goal.meta.name}”. <a href={explorerTx(sig)} target="_blank" rel="noreferrer">View transaction</a></>);
       onDone();
     } catch (e) {
@@ -231,7 +255,8 @@ function Contribute({ goal, spot, suggested, preset, onDone }: { goal: Goal; spo
   const share = `Help me save for "${goal.meta.name}" on Naigo — chip in here: ${pageUrl}`;
 
   return (
-    <section className="card" id="contribute">
+    <section className="card" id="contribute" style={{ position: "relative" }}>
+      {pulse > 0 && <span key={pulse} className="pulse-ring" aria-hidden />}
       <h2>Add to this goal</h2>
       <div className="contribute">
         <div className="grow">
@@ -244,8 +269,11 @@ function Contribute({ goal, spot, suggested, preset, onDone }: { goal: Goal; spo
           </label>
           {publicKey ? (
             <div className="action">
-              <button className="cta" disabled={busy || !(amount > 0)} onClick={send}>
-                {busy ? <><Dots /> Confirm in your wallet</> : `Move ${fmt(amount, 2)} ${sym} → this goal`}
+              <button className={`cta ${done ? "is-done" : ""}`} disabled={!!busy || !(amount > 0)} onClick={send} aria-live="polite">
+                {busy === "sign" ? <><Spinner /> Confirm in your wallet</>
+                  : busy === "confirm" ? <><Spinner /> Confirming on Solana</>
+                  : done ? <><Check /> Moved</>
+                  : `Move ${fmt(amount, 2)} ${sym} → this goal`}
               </button>
               <span className="muted tiny">From {short(publicKey.toBase58())} to {goal.meta.name}</span>
             </div>
@@ -273,7 +301,10 @@ function Contribute({ goal, spot, suggested, preset, onDone }: { goal: Goal; spo
         </div>
         {qr && (
           <div className="qr">
-            <img src={qr} alt="Solana Pay QR code" width={200} height={200} />
+            <div className="qrimg">
+              <img src={qr} alt="Solana Pay QR code" width={200} height={200} />
+              {qrN > 0 && <span key={qrN} className="pulse-ring" aria-hidden />}
+            </div>
             <span className="muted tiny">Scan with Phantom, Solflare or a Seeker (Solana Pay)</span>
           </div>
         )}
@@ -282,12 +313,13 @@ function Contribute({ goal, spot, suggested, preset, onDone }: { goal: Goal; spo
   );
 }
 
-function Withdraw({ goal, onDone }: { goal: Goal; onDone: () => void }) {
+function Withdraw({ goal, onDone }: { goal: Goal; onDone: (closed: boolean) => void }) {
   const { connection } = useConnection();
   const { publicKey, sendTransaction } = useWallet();
   const sym = assetLabel(goal.meta.asset, CLUSTER);
   const [amt, setAmt] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<false | { all: boolean; step: "sign" | "confirm" }>(false);
+  const [done, flashDone] = useFlash();
   const [msg, setMsg] = useState<React.ReactNode>(null);
   const [closed, setClosed] = useState(false);
   const amtNum = Number(amt);
@@ -297,12 +329,14 @@ function Withdraw({ goal, onDone }: { goal: Goal; onDone: () => void }) {
     const amount = all ? goal.balance : Number(amt);
     if (!all && !(amount > 0 && amount <= goal.balance)) return setMsg(<span className="error">Enter an amount up to {goal.balance} {sym}</span>);
     if (all && !confirm(`Move all ${goal.balance} ${sym} to your wallet and close this goal? This can't be undone.`)) return;
-    setBusy(true);
+    setBusy({ all, step: "sign" });
     setMsg(null);
     try {
       const tx = await buildWithdrawTx(connection, publicKey, new PublicKey(goal.address), new PublicKey(goal.mint), amount, all);
       const sig = await sendTransaction(tx, connection);
+      setBusy({ all, step: "confirm" });
       await confirmTx(connection, sig, tx);
+      flashDone();
       setMsg(
         <>
           {fmt(amount, 2)} {sym} moved to your wallet ({short(publicKey.toBase58())}){all && " and the goal is closed"}.{" "}
@@ -310,8 +344,8 @@ function Withdraw({ goal, onDone }: { goal: Goal; onDone: () => void }) {
           {all && <> · <a href="/">Back to your goals</a></>}
         </>,
       );
-      if (all) setClosed(true);
-      else { setAmt(""); onDone(); }
+      if (all) { setClosed(true); onDone(true); }
+      else { setAmt(""); onDone(false); }
     } catch (e) {
       setMsg(<span className="error">{(e as Error).message}</span>);
     } finally {
@@ -326,11 +360,17 @@ function Withdraw({ goal, onDone }: { goal: Goal; onDone: () => void }) {
         <div className="stack">
           <div className="row">
             <input className="grow" value={amt} onChange={(e) => setAmt(e.target.value)} placeholder={`${sym} amount`} inputMode="decimal" />
-            <button disabled={busy} onClick={() => run(false)}>
-              {amtNum > 0 ? `Withdraw ${fmt(amtNum, 2)} ${sym}` : "Withdraw"}
+            <button className={done ? "is-done" : undefined} disabled={!!busy} onClick={() => run(false)} aria-live="polite">
+              {busy && !busy.all ? <><Spinner /> {busy.step === "sign" ? "Confirm in wallet" : "Confirming"}</>
+                : done ? <><Check /> Withdrawn</>
+                : amtNum > 0 ? `Withdraw ${fmt(amtNum, 2)} ${sym}` : "Withdraw"}
             </button>
           </div>
-          <div><button className="ghost" disabled={busy} onClick={() => run(true)}>Withdraw all &amp; close goal</button></div>
+          <div>
+            <button className="ghost" disabled={!!busy} onClick={() => run(true)}>
+              {busy && busy.all ? <><Spinner /> {busy.step === "sign" ? "Confirm in wallet" : "Confirming"}</> : <>Withdraw all &amp; close goal</>}
+            </button>
+          </div>
           <span className="muted tiny">Only your wallet can move money out. It goes back to {publicKey ? short(publicKey.toBase58()) : "your wallet"}.</span>
         </div>
       )}

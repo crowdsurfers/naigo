@@ -11,7 +11,7 @@ import { fmtMoney, fmtMoneyShort } from "@/lib/currencies";
 import type { AssetId } from "@/lib/assets";
 import { assetLabel } from "@/lib/goalText";
 import StressChart, { stressSentence } from "./StressChart";
-import { Callout, Dots } from "../../ui";
+import { Callout, CountUp, Dots, Spinner } from "../../ui";
 
 interface Excluded {
   mint: string;
@@ -153,7 +153,7 @@ export default function WalletCheck({
       <p className="muted small" style={{ marginTop: 0 }}>Could these holdings pay what the goal still needs, today and after a bad week? Nothing is signed.</p>
       <div className="row">
         <input className="grow" value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Paste any Solana wallet address" spellCheck={false} aria-label="Solana wallet address" />
-        <button disabled={busy || !addr.trim()} onClick={() => check()}>{busy ? "Checking" : "Check wallet"}</button>
+        <button disabled={busy || !addr.trim()} onClick={() => check()}>{busy ? <><Spinner /> Checking</> : "Check wallet"}</button>
         {publicKey && addr !== publicKey.toBase58() && (
           <button className="ghost" onClick={() => { setAddr(publicKey.toBase58()); check(publicKey.toBase58()); }}>Use my wallet</button>
         )}
@@ -200,9 +200,11 @@ export default function WalletCheck({
                 )}
               </p>
               {r.concentration && (
+                <div className="slide-in">
                 <Callout title={`${pct(r.concentration.share)} of this wallet is one token`}>
                   <b>{r.concentration.symbol}</b> — one bad week in a single token moves your whole goal.
                 </Callout>
+                </div>
               )}
             </>
           )}
@@ -291,10 +293,15 @@ export default function WalletCheck({
 /** Splits fmtCoverage's text into a big figure and a small status line ("2.5× the goal" / "✓ Fully covered"). */
 function Coverage({ x, badWhenShort }: { x: number; badWhenShort?: boolean }) {
   const c = fmtCoverage(x);
-  const [status, figure] = c.full ? c.text.split(" — ") : ["", c.text.replace(/ covered$/, "")];
+  const [status] = c.full ? c.text.split(" — ") : [""];
+  // the figure counts up from 0 to the real coverage, formatted by the same rules at every step
+  const figure = (v: number) => {
+    const t = fmtCoverage(v);
+    return t.full ? t.text.split(" — ")[1] ?? t.text : t.text.replace(/ covered$/, "");
+  };
   return (
     <>
-      <span className={`big ${c.full ? "good" : badWhenShort ? "bad" : ""}`}>{figure ?? c.text}</span>
+      <span className={`big ${c.full ? "good" : badWhenShort ? "bad" : ""}`}><CountUp value={x} format={figure} /></span>
       <span className={`small ${c.full ? "good" : "muted"}`} style={{ position: "relative", fontWeight: 600 }}>{c.full ? status : "covered"}</span>
     </>
   );
