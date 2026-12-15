@@ -7,7 +7,7 @@ import { currencyInfo } from "@/lib/currencies";
 
 export default function Ticker() {
   const { data, error } = useTicker();
-  if (error) return null;
+  if (error && !data) return null;
   if (!data) return <div className="ticker" aria-hidden><div className="ticker-track" /></div>;
 
   const items = (copy: boolean) => (

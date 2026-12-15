@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { readJson, retryDelay } from "./api";
 
 export interface TickerItem {
   code: string;
@@ -22,10 +23,9 @@ function load(): Promise<TickerData> {
   if (!pending) {
     pending = fetch("/api/ticker")
       .then(async (r) => {
-        const j = await r.json();
-        if (!r.ok) throw new Error(j.error ?? "Could not load the ticker");
+        const j = await readJson<TickerData>(r, "the ticker");
         cached = j;
-        return j as TickerData;
+        return j;
       })
       .catch((e) => {
         pending = null; // allow a retry on the next mount
@@ -40,9 +40,20 @@ export function useTicker() {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    load().then((d) => alive && setData(d)).catch((e) => alive && setError(e.message));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
+    const attempt = () =>
+      load()
+        .then((d) => { if (alive) { setData(d); setError(null); } })
+        .catch((e) => {
+          if (!alive) return;
+          setError((e as Error).message);
+          timer = setTimeout(attempt, retryDelay(failures++)); // keep trying; the tape hides meanwhile
+        });
+    attempt();
     return () => {
       alive = false;
+      clearTimeout(timer);
     };
   }, []);
   return { data, error };

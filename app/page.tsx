@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
-import { useRates } from "@/lib/useRates";
+import { RATES_RETRYING, useRates } from "@/lib/useRates";
 import { useTicker, CUR_EVENT, CUR_KEY, pickCurrency } from "@/lib/useTicker";
 import { buildPlan, fmt, type GoalMode } from "@/lib/rates";
 import { ASSETS, buildCreateGoalTx, confirmTx, fetchGoalsForOwner, type Goal } from "@/lib/goals";
@@ -114,7 +114,7 @@ export default function Home() {
               Changed into USDC, it would have stayed at {usd(story.start)}.
             </>
           ) : rateError ? (
-            <span className="error">Rates unavailable: {rateError}</span>
+            <span className="muted">{rateError === RATES_RETRYING && <Dots />} {rateError}</span>
           ) : (
             <><Dots /> Loading a year of {cur.toUpperCase()} prices from CoinGecko</>
           )}
@@ -305,7 +305,7 @@ function NewGoal({
           <span><b>Fixed in {curName}</b><br /><span className="muted small">Rent already agreed, say. We add a safety buffer.</span></span>
         </label>
       </fieldset>
-      {rateError && <p className="error">Rates unavailable: {rateError}</p>}
+      {rateError && <p className={rateError === RATES_RETRYING ? "muted small" : "error"}>{rateError}</p>}
       <div className="action">
         <button className={`cta ${busy === "done" ? "is-done" : ""}`} disabled={!valid || !!busy} onClick={create} aria-live="polite">
           {busy === "sign" ? <><Spinner /> Confirm in your wallet</>

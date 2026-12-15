@@ -4,7 +4,7 @@ import { useParams } from "next/navigation";
 import { PublicKey } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import QRCode from "qrcode";
-import { useRates } from "@/lib/useRates";
+import { RATES_RETRYING, useRates } from "@/lib/useRates";
 import { buildPlan, fmt, nairaProtected, rateAt } from "@/lib/rates";
 import { buildDepositTx, buildWithdrawTx, confirmTx, fetchActivity, fetchGoal, fetchWalletBalance, NotAGoalError, type Activity, type Goal } from "@/lib/goals";
 import { GOAL_RETRY_DELAYS, withRetry } from "@/lib/retry";
@@ -145,7 +145,7 @@ export default function GoalPage() {
             </div>
           </div>
         </div>
-        {rateError && <p className="error">Rates unavailable: {rateError}</p>}
+        {rateError && <p className={rateError === RATES_RETRYING ? "muted small" : "error"} style={{ marginTop: 18 }}>{rateError === RATES_RETRYING && <Dots />} {rateError}</p>}
         {!plan && !rateError && <div className="loading small muted" style={{ marginTop: 18 }}><Dots /> Loading live {cur.toUpperCase()} rates from CoinGecko</div>}
         <div className="stack" style={{ marginTop: plan?.nudge || (ready && ready.peg.warn) ? 20 : 0 }}>
           <PegWarning text={ready ? pegWarning(goal.meta.asset, ready.peg) : null} />

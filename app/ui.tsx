@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { CLUSTER, explorerTx } from "@/lib/config";
+import { readJson } from "@/lib/api";
 import { currencyInfo } from "@/lib/currencies";
 
 // Wallet button must only render in the browser
@@ -211,8 +212,7 @@ export function FaucetButton({ onDone }: { onDone?: () => void }) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ wallet: addr }),
       });
-      const j = await res.json();
-      if (!res.ok) throw new Error(j.error ?? `Faucet error ${res.status}`);
+      const j = await readJson<{ amount: number; signature: string }>(res, "test USDC from the faucet");
       flashDone();
       setMsg(<>{j.amount} test USDC moved to your wallet ({addr.slice(0, 4)}…{addr.slice(-4)}). <a href={explorerTx(j.signature)} target="_blank" rel="noreferrer">View transaction</a></>);
       onDone?.();

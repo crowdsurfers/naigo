@@ -7,6 +7,7 @@ import { PublicKey } from "@solana/web3.js";
 import { fmt, type GoalMode, type RatePoint } from "@/lib/rates";
 import { assessReadiness, fmtCoverage, fmtPct as pct, stressMessage, stressTest, type PricedHolding } from "@/lib/readiness";
 import { CLUSTER } from "@/lib/config";
+import { readJson } from "@/lib/api";
 import { fmtMoney, fmtMoneyShort } from "@/lib/currencies";
 import type { AssetId } from "@/lib/assets";
 import { assetLabel } from "@/lib/goalText";
@@ -86,8 +87,8 @@ export default function WalletCheck({
     try {
       const res = await fetch(`/api/wallet-check?address=${encodeURIComponent(a)}`, { signal: ctrl.signal });
       if (!res.ok || !res.body) {
-        const j = await res.json().catch(() => ({}));
-        throw new Error(j.error ?? `Check failed (${res.status})`);
+        await readJson(res, "the wallet check"); // throws a friendly error
+        throw new Error("The wallet check got an empty reply from the server. Try again.");
       }
       // newline-delimited JSON: progress lines, then a result or an error
       const reader = res.body.getReader();
@@ -102,7 +103,12 @@ export default function WalletCheck({
         buf = lines.pop() ?? "";
         for (const line of lines) {
           if (!line.trim()) continue;
-          const m = JSON.parse(line);
+          let m: any;
+          try {
+            m = JSON.parse(line);
+          } catch {
+            throw new Error("The wallet check got an unexpected reply from the server. Try again.");
+          }
           if (m.type === "progress") setStage(m.stage);
           else if (m.type === "error") throw new Error(m.error);
           else if (m.type === "result") setData(m);

@@ -2,6 +2,10 @@
 import { useEffect, useState } from "react";
 import type { RatePoint } from "./rates";
 import type { AssetId } from "./assets";
+import { isRetryable, readJson, retryDelay } from "./api";
+
+/** What the page shows while rates are failing; we keep retrying in the background. */
+export const RATES_RETRYING = "Couldn't load live rates — retrying…";
 
 export interface RatesData {
   currency: string;
@@ -21,23 +25,31 @@ export function useRates(currency = "ngn", asset: AssetId = "USDC") {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
     setData((d) => (d && d.currency === currency && d.asset === asset ? d : null));
-    const load = () =>
-      fetch(`/api/rates?currency=${encodeURIComponent(currency)}&asset=${encodeURIComponent(asset)}`)
-        .then(async (r) => {
-          const j = await r.json();
-          if (!r.ok) throw new Error(j.error ?? "Could not load rates");
-          if (alive) {
-            setData(j);
-            setError(null);
-          }
-        })
-        .catch((e) => alive && setError(e.message));
+    const load = async () => {
+      try {
+        const r = await fetch(`/api/rates?currency=${encodeURIComponent(currency)}&asset=${encodeURIComponent(asset)}`);
+        const j = await readJson<RatesData>(r, "live rates");
+        if (!alive) return;
+        failures = 0;
+        setData(j);
+        setError(null);
+        timer = setTimeout(load, 5 * 60_000); // refresh
+      } catch (e) {
+        if (!alive) return;
+        // keep any rates we already have on screen; say we're retrying, never show a raw parse error
+        if (isRetryable(e)) {
+          setError(RATES_RETRYING);
+          timer = setTimeout(load, retryDelay(failures++));
+        } else setError((e as Error).message);
+      }
+    };
     load();
-    const t = setInterval(load, 5 * 60_000);
     return () => {
       alive = false;
-      clearInterval(t);
+      clearTimeout(timer);
     };
   }, [currency, asset]);
   return { data, error };

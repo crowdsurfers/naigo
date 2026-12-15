@@ -1,5 +1,6 @@
 node_modules
 .next
+.next-build
 # every env file (incl. Finder copies like ".env copy.example"), except the template
 .env*
 *.env
