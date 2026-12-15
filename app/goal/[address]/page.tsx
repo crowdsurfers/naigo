@@ -6,7 +6,8 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import QRCode from "qrcode";
 import { useRates } from "@/lib/useRates";
 import { buildPlan, fmt, nairaProtected, rateAt } from "@/lib/rates";
-import { buildDepositTx, buildWithdrawTx, confirmTx, fetchActivity, fetchGoal, type Activity, type Goal } from "@/lib/goals";
+import { buildDepositTx, buildWithdrawTx, confirmTx, fetchActivity, fetchGoal, fetchWalletBalance, type Activity, type Goal } from "@/lib/goals";
+import { depositProblem, floorCents, prefillAmount } from "@/lib/deposit";
 import { CLUSTER, explorerAddr, explorerTx } from "@/lib/config";
 import { currencyInfo, fmtMoney } from "@/lib/currencies";
 import { assetLabel, modeLabel, pegWarning, planWords } from "@/lib/goalText";
@@ -208,17 +209,57 @@ function Contribute({ goal, spot, suggested, preset, onDone }: { goal: Goal; spo
   const [pulse, setPulse] = useState(0); // bumps on "Lock it in", to pulse the card
   const [pageUrl, setPageUrl] = useState("");
   const [copied, setCopied] = useState(false);
+  // the connected wallet's balance of this goal's coin (null = no wallet / not loaded yet)
+  const [balance, setBalance] = useState<number | null>(null);
+  // an exact token amount (from Max or a capped pre-fill), so local-currency rounding can't push it over the balance
+  const [exact, setExact] = useState<number | null>(null);
+  const [capNote, setCapNote] = useState<string | null>(null);
+  const touched = useRef(false); // the person typed an amount: don't overwrite it
 
-  const amount = Math.floor((Number(local.replace(/[^\d.]/g, "")) / spot) * 100) / 100;
+  const typed = Math.floor((Number(local.replace(/[^\d.]/g, "")) / spot) * 100) / 100;
+  const amount = exact ?? typed;
+  const problem = publicKey ? depositProblem(amount, balance, sym) : null;
+
+  const loadBalance = useCallback(async () => {
+    if (!publicKey) return setBalance(null);
+    try {
+      setBalance(await fetchWalletBalance(connection, publicKey, new PublicKey(goal.mint)));
+    } catch {
+      setBalance(null); // unknown: no cap, the wallet/chain will still refuse an overdraft
+    }
+  }, [connection, publicKey, goal.mint]);
+  useEffect(() => { loadBalance(); }, [loadBalance]);
+
+  /** Put a token amount in the box, capped at the wallet's balance. */
+  const prefill = useCallback((want: number, round: (n: number) => number) => {
+    const p = prefillAmount(want, balance);
+    setLocal(String(round(p.amount * spot)));
+    setExact(p.capped ? p.amount : null);
+    setCapNote(p.capped ? `Lowered to what your wallet holds (the plan says ${fmt(want, 2)} ${sym}).` : null);
+  }, [balance, spot, sym]);
+
+  // weekly plan amount, capped once the balance is known (unless the person already typed something)
+  useEffect(() => {
+    if (!touched.current) prefill(suggested || 10, Math.round);
+  }, [prefill, suggested]);
 
   useEffect(() => setPageUrl(window.location.href.split("?")[0]), []);
   // "Lock it in" from the wallet check pre-fills the amount (in local currency at today's rate)
   useEffect(() => {
     if (preset) {
-      setLocal(String(Math.ceil(preset.amount * spot)));
+      touched.current = true;
+      prefill(preset.amount, Math.ceil);
       setPulse((n) => n + 1);
     }
-  }, [preset, spot]);
+  }, [preset]); // only when a new Lock it in arrives
+
+  function setMax() {
+    if (balance === null || balance <= 0) return;
+    touched.current = true;
+    setLocal(String(Math.floor(balance * spot)));
+    setExact(balance);
+    setCapNote(null);
+  }
 
   useEffect(() => {
     if (!(amount > 0) || !pageUrl) return setQr(null);
@@ -235,6 +276,7 @@ function Contribute({ goal, spot, suggested, preset, onDone }: { goal: Goal; spo
 
   async function send() {
     if (!publicKey || !(amount > 0)) return;
+    if (problem) return setMsg(<span className="error">{problem}</span>);
     setBusy("sign");
     setMsg(null);
     try {
@@ -244,6 +286,8 @@ function Contribute({ goal, spot, suggested, preset, onDone }: { goal: Goal; spo
       await confirmTx(connection, sig, tx);
       flashDone();
       setMsg(<>{fmt(amount, 2)} {sym} moved to “{goal.meta.name}”. <a href={explorerTx(sig)} target="_blank" rel="noreferrer">View transaction</a></>);
+      setExact(null);
+      loadBalance();
       onDone();
     } catch (e) {
       setMsg(<span className="error">{(e as Error).message}</span>);
@@ -261,15 +305,30 @@ function Contribute({ goal, spot, suggested, preset, onDone }: { goal: Goal; spo
       <div className="contribute">
         <div className="grow">
           <label>Amount ({cur.toUpperCase()})
-            <input value={local} onChange={(e) => setLocal(e.target.value)} inputMode="numeric" />
+            <input
+              value={local}
+              onChange={(e) => { touched.current = true; setExact(null); setCapNote(null); setLocal(e.target.value); }}
+              inputMode="numeric"
+              aria-invalid={!!problem}
+            />
             <span className="tiny">= {fmt(amount, 2)} {sym} at {fmtMoney(cur, spot, 2)}</span>
           </label>
+          {publicKey && (
+            <div className="row tiny" style={{ marginTop: -6, gap: 10 }}>
+              <span className="muted">
+                In your wallet: {balance === null ? "…" : <>{fmt(floorCents(balance), 2)} {sym} (≈ {fmtMoney(cur, balance * spot)})</>}
+              </span>
+              <button type="button" className="ghost" style={{ padding: "4px 12px" }} disabled={!(balance && balance > 0) || !!busy} onClick={setMax}>Max</button>
+            </div>
+          )}
+          {problem ? <p className="error small" role="alert" style={{ margin: 0 }}>{problem}</p>
+            : capNote && <p className="muted tiny" style={{ margin: 0 }}>{capNote}</p>}
           <label>Note (optional)
             <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="From Mum" maxLength={80} />
           </label>
           {publicKey ? (
             <div className="action">
-              <button className={`cta ${done ? "is-done" : ""}`} disabled={!!busy || !(amount > 0)} onClick={send} aria-live="polite">
+              <button className={`cta ${done ? "is-done" : ""}`} disabled={!!busy || !(amount > 0) || !!problem} onClick={send} aria-live="polite">
                 {busy === "sign" ? <><Spinner /> Confirm in your wallet</>
                   : busy === "confirm" ? <><Spinner /> Confirming on Solana</>
                   : done ? <><Check /> Moved</>
@@ -289,7 +348,7 @@ function Contribute({ goal, spot, suggested, preset, onDone }: { goal: Goal; spo
           </div>
           <div style={{ marginTop: 16 }}>
             {goal.meta.asset === "USDC" ? (
-              <FaucetButton />
+              <FaucetButton onDone={loadBalance} />
             ) : (
               CLUSTER === "devnet" && (
                 <p className="muted tiny">

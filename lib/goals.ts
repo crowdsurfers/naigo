@@ -128,6 +128,15 @@ export async function buildDepositTx(
   return withBlockhash(conn, tx, payer);
 }
 
+/** How much of `mint` the wallet holds in its main (associated) token account. 0 if it has none. */
+export async function fetchWalletBalance(conn: Connection, owner: PublicKey, mint: PublicKey): Promise<number> {
+  const ata = getAssociatedTokenAddressSync(mint, owner);
+  const info = await conn.getAccountInfo(ata);
+  if (!info) return 0;
+  const bal = await conn.getTokenAccountBalance(ata);
+  return Number(bal.value.uiAmountString ?? bal.value.uiAmount ?? 0);
+}
+
 /** Owner moves the stablecoin back to their main wallet. `close` also closes the goal and returns its rent. */
 export async function buildWithdrawTx(
   conn: Connection,
