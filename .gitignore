@@ -12,3 +12,4 @@ next-env.d.ts
 .secrets/
 design-refs/
 .DS_Store
+.taste-skill/

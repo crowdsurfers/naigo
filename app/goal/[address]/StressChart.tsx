@@ -1,8 +1,8 @@
 "use client";
 // 90-day goal stress test: coverage of this goal by the wallet's current holdings, day by day,
 // vs the same value held in the goal's stablecoin. Plain SVG; colours validated for the dark card (dataviz skill).
-// Smooth monotone curves (never overshoot the data), gradient area under the wallet line.
-import { useEffect, useId, useRef, useState } from "react";
+// Smooth monotone curves (never overshoot the data), a flat translucent area under the wallet line.
+import { useEffect, useRef, useState } from "react";
 import { fmtPct, niceTicks, type StressResult } from "@/lib/readiness";
 
 const C_WALLET = "#4d8cf0"; // validated on #131513 with C_USDC: band, chroma, CVD ΔE 29.7, contrast all pass
@@ -37,7 +37,6 @@ export default function StressChart({ result, asset = "USDC" }: { result: Stress
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(320); // start narrow so the box never stretches before measuring
   const [hover, setHover] = useState<number | null>(null);
-  const gid = useId().replace(/:/g, "");
 
   useEffect(() => {
     const el = box.current;
@@ -90,12 +89,6 @@ export default function StressChart({ result, asset = "USDC" }: { result: Stress
       </div>
       <div ref={box} className="chartbox">
         <svg width={w} height={H} role="img" aria-label={`Goal stress test over ${s.length} days. ${stressSentence(result)}`}>
-          <defs>
-            <linearGradient id={`area-${gid}`} x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0" stopColor={C_WALLET} stopOpacity={0.32} />
-              <stop offset="1" stopColor={C_WALLET} stopOpacity={0} />
-            </linearGradient>
-          </defs>
           {ticks.map((v) => (
             <g key={v}>
               <line x1={M.left} x2={M.left + iw} y1={y(v)} y2={y(v)} stroke="rgba(255,255,255,.06)" strokeWidth={1} />
@@ -105,7 +98,7 @@ export default function StressChart({ result, asset = "USDC" }: { result: Stress
           {xTicks.map((i) => (
             <text key={i} x={x(i)} y={H - 8} textAnchor={i === 0 ? "start" : i === s.length - 1 ? "end" : "middle"} className="axis">{day(s[i].ts)}</text>
           ))}
-          <path d={area} fill={`url(#area-${gid})`} />
+          <path d={area} fill={C_WALLET} fillOpacity={0.14} />
           <line x1={M.left} x2={M.left + iw} y1={y(1)} y2={y(1)} stroke="var(--text)" strokeOpacity={0.55} strokeWidth={1.5} strokeDasharray="6 5" />
           <text x={M.left + 4} y={y(1) - 6} className="axis">goal 100%</text>
 

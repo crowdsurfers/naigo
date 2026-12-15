@@ -1,29 +1,34 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { useRates } from "@/lib/useRates";
-import { buildPlan, changeOver, fmt, type GoalMode } from "@/lib/rates";
+import { useTicker, CUR_EVENT, CUR_KEY, pickCurrency } from "@/lib/useTicker";
+import { buildPlan, fmt, type GoalMode } from "@/lib/rates";
 import { ASSETS, buildCreateGoalTx, confirmTx, fetchGoalsForOwner, type Goal } from "@/lib/goals";
-import { CLUSTER, explorerTx } from "@/lib/config";
+import { CLUSTER } from "@/lib/config";
 import { DEFAULT_CURRENCY, currencyInfo, fmtMoney, parseCurrency } from "@/lib/currencies";
 import { assetInfo, type AssetId } from "@/lib/assets";
 import { assetLabel, modeLabel, pegWarning, planWords } from "@/lib/goalText";
-import { CountUp, CurrencySelect, Dots, FaucetButton, PegWarning, Ring, Stat, WalletButton } from "./ui";
+import { CountUp, CurrencySelect, Dots, FaucetButton, PegWarning, Ring, WalletButton } from "./ui";
+import HeroChart, { AMOUNT, C_CUR, C_USDC, heroSeries } from "./HeroChart";
 
-const CUR_KEY = "naira-goals.currency";
+const usd = (n: number) => `$${fmt(n, n < 100 ? 2 : 0)}`;
 
 export default function Home() {
   const [cur, setCur] = useState(DEFAULT_CURRENCY);
   useEffect(() => {
     const saved = parseCurrency(localStorage.getItem(CUR_KEY));
     if (saved) setCur(saved);
+    const on = (e: Event) => {
+      const c = parseCurrency((e as CustomEvent<string>).detail);
+      if (c) setCur(c);
+    };
+    window.addEventListener(CUR_EVENT, on);
+    return () => window.removeEventListener(CUR_EVENT, on);
   }, []);
-  const pickCur = (c: string) => {
-    setCur(c);
-    localStorage.setItem(CUR_KEY, c);
-  };
 
   const { data: rates, error: rateError } = useRates(cur, "USDC");
   const { connection } = useConnection();
@@ -32,6 +37,7 @@ export default function Home() {
   const [goals, setGoals] = useState<Goal[] | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  const [wantForm, setWantForm] = useState(false);
   const formRef = useRef<HTMLElement>(null);
 
   const load = useCallback(async () => {
@@ -48,118 +54,96 @@ export default function Home() {
     load();
   }, [load]);
 
-  function startGoal() {
-    if (!publicKey) return openWalletModal(true);
+  const openForm = useCallback(() => {
     setFormOpen(true);
     setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  }, []);
+  // the one way in: "Protect a goal" (connects a wallet first if needed, then opens the form)
+  function protect() {
+    if (publicKey) return openForm();
+    setWantForm(true);
+    openWalletModal(true);
   }
+  useEffect(() => {
+    if (publicKey && wantForm) {
+      setWantForm(false);
+      openForm();
+    }
+  }, [publicKey, wantForm, openForm]);
 
-  const h = rates?.history;
-  const spot = h ? h[h.length - 1][1] : null;
   const name = currencyInfo(cur).name;
-  const money = (n: number, dp = 0) => fmtMoney(cur, n, dp);
-  const m30 = h ? localChange(changeOver(h, 30)) : 0;
-  const y1 = h ? localChange(changeOver(h, 360)) : 0;
+  const h = rates && rates.currency === cur ? rates.history : null;
+  const story = h && h.length > 30 ? heroSeries(h) : null;
 
   return (
     <>
-      <section className="card hero">
-        <div className="hero-copy">
-          <span className="eyebrow">Naigo</span>
-          <h1>Hedge your goal against your currency.</h1>
-          <p className="sub">Save in dollars. Plan in your currency.</p>
-          <button className="cta" onClick={startGoal}>Create a goal →</button>
-          <span className="muted tiny">Self-custody on Solana · your wallet, your keys</span>
+      <section className="hero">
+        <h1 className="display">
+          {!story ? `Your ${name}, in dollars.` : story.change < 0 ? `Your ${name} is melting.` : `Your ${name} held up this year.`}
+        </h1>
+        <p className="lede">
+          {story ? (
+            <>
+              {fmtMoney(cur, AMOUNT)} was worth <b>{usd(story.start)}</b> a year ago and <b>{usd(story.now)}</b> today.
+              Changed into USDC, it would have stayed at {usd(story.start)}.
+            </>
+          ) : rateError ? (
+            <span className="error">Rates unavailable: {rateError}</span>
+          ) : (
+            <><Dots /> Loading a year of {cur.toUpperCase()} prices from CoinGecko</>
+          )}
+        </p>
+        <div className="hero-actions">
+          <button className="cta" onClick={protect}>Protect a goal →</button>
+          <CurrencySelect value={cur} options={rates?.currencies ?? []} onChange={(c) => { setCur(c); pickCurrency(c); }} label="" />
         </div>
-        <svg className="hero-art" viewBox="0 0 200 200" aria-hidden>
-          <defs>
-            <linearGradient id="hg" x1="0" x2="1" y1="0" y2="1">
-              <stop offset="0" stopColor="#c6f432" />
-              <stop offset="1" stopColor="#4d8cf0" />
-            </linearGradient>
-          </defs>
-          <circle cx="100" cy="100" r="78" fill="none" stroke="rgba(255,255,255,.07)" strokeWidth="14" />
-          <circle cx="100" cy="100" r="78" fill="none" stroke="url(#hg)" strokeWidth="14" strokeLinecap="round" strokeDasharray="490" strokeDashoffset="140" transform="rotate(-90 100 100)" />
-          {/* decorative only: the Naigo mark, no numbers */}
-          <path d="M80 128V96a20 20 0 0 1 40 0v32" fill="none" stroke="#f1f4ef" strokeWidth="12" strokeLinecap="round" />
-          <circle cx="120" cy="70" r="6.5" fill="#c6f432" />
-        </svg>
-      </section>
-
-      <section>
-        <div className="section-head">
-          <h2>Live rates</h2>
-          <CurrencySelect value={cur} options={rates?.currencies ?? []} onChange={pickCur} />
-        </div>
-        {rateError && <p className="error">Rates unavailable: {rateError}</p>}
-        {!h && !rateError && <div className="loading small muted"><Dots /> Loading live {cur.toUpperCase()} rates from CoinGecko</div>}
-        {h && spot && (
-          <div className="stats">
-            <Stat
-              label="1 USDC today"
-              value={<CountUp value={spot} format={(n) => money(n, 2)} />}
-              change={`${pct(m30)} ${name}, 30 days`}
-              tone={m30 >= 0 ? "up" : "down"}
-            />
-            <Stat
-              label={`${cap(name)} vs dollar, 1 year`}
-              value={<CountUp value={y1 * 100} format={(n) => `${n > 0 ? "+" : ""}${n.toFixed(1)}%`} />}
-              change={y1 >= 0 ? `the ${name} gained` : `the ${name} lost value`}
-              tone={y1 >= 0 ? "up" : "down"}
-            />
-            <Stat
-              label={`${money(100_000)} saved a year ago`}
-              value={<CountUp value={100_000 / spot} format={(n) => `$${fmt(n, 2)}`} />}
-              change={`was $${fmt(100_000 / h[0][1], 2)}`}
-              tone={100_000 / spot >= 100_000 / h[0][1] ? "up" : "down"}
-            />
-          </div>
+        {story && (
+          <>
+            <div className="keynums">
+              <div>
+                <span className="keynum" style={{ color: story.change < 0 ? "var(--red)" : "var(--text)" }}><CountUp value={story.now} format={usd} ms={1200} /></span>
+                <span className="small"><i className="key" style={{ background: C_CUR }} /> {fmt(AMOUNT)} {name} today ({story.change >= 0 ? "+" : ""}{(story.change * 100).toFixed(1)}%)</span>
+              </div>
+              <div>
+                <span className={`keynum ${story.change < 0 ? "good" : ""}`}><CountUp value={story.start} format={usd} ms={1200} /></span>
+                <span className="small"><i className="key" style={{ background: C_USDC }} /> the same money in USDC</span>
+              </div>
+            </div>
+            <HeroChart history={h!} name={name} />
+          </>
         )}
       </section>
 
+      {formOpen && publicKey && (
+        <section className="card formcard" ref={formRef} id="new-goal">
+          <div className="row between">
+            <h2 style={{ margin: 0 }}>Protect a goal</h2>
+            <button className="ghost" onClick={() => setFormOpen(false)} aria-label="Close the form">Close</button>
+          </div>
+          <NewGoal cur={cur} currencies={rates?.currencies ?? []} onCur={(c) => { setCur(c); pickCurrency(c); }} send={sendTransaction} />
+        </section>
+      )}
+
       {!publicKey ? (
-        <section className="card empty">
-          <h2 style={{ margin: 0 }}>Your goals live in your wallet</h2>
-          <p className="muted small" style={{ margin: 0 }}>Connect a Solana wallet to see them or create your first.</p>
+        <section className="connect">
+          <h2>Your goals live in your wallet.</h2>
+          <p className="muted">Connect a Solana wallet to see them.</p>
           <WalletButton />
         </section>
       ) : (
-        <>
-          <section>
-            <div className="section-head">
-              <h2>Your goals</h2>
-              <div className="row">
-                <button className="ghost" onClick={load}>Refresh</button>
-                <button onClick={startGoal}>+ New goal</button>
-              </div>
-            </div>
-            {loadErr && <p className="error">{loadErr}</p>}
-            {goals === null && !loadErr && <div className="loading small muted"><Dots /> Reading your goals from the chain</div>}
-            {goals?.length === 0 && (
-              <div className="card empty">
-                <p style={{ margin: 0 }}>No goals yet.</p>
-                <button onClick={startGoal}>Create your first goal</button>
-              </div>
-            )}
-            <div className="grid">
-              {goals?.map((g) => <GoalCard key={g.address} g={g} />)}
-            </div>
-            <div style={{ marginTop: 16 }}><FaucetButton /></div>
-          </section>
-          <section className="card" ref={formRef} id="new-goal">
-            <div className="row between">
-              <h2 style={{ margin: 0 }}>New goal</h2>
-              <button className="ghost" aria-expanded={formOpen} aria-controls="new-goal-form" onClick={() => setFormOpen(!formOpen)}>
-                {formOpen ? "Close" : "Open"}
-              </button>
-            </div>
-            <div className={`collapse ${formOpen ? "open" : ""}`} id="new-goal-form">
-              <div>
-                {formOpen && <NewGoal cur={cur} currencies={rates?.currencies ?? []} onCur={pickCur} onCreated={load} send={sendTransaction} />}
-              </div>
-            </div>
-          </section>
-        </>
+        <section>
+          <div className="section-head">
+            <h2>Your goals</h2>
+            <button className="ghost" onClick={load}>Refresh</button>
+          </div>
+          {loadErr && <p className="error">{loadErr}</p>}
+          {goals === null && !loadErr && <p className="muted small"><Dots /> Reading your goals from the chain</p>}
+          {goals?.length === 0 && <p className="muted">No goals yet. Start with “Protect a goal” above.</p>}
+          <div className="grid">
+            {goals?.map((g) => <GoalCard key={g.address} g={g} />)}
+          </div>
+          <div style={{ marginTop: 20 }}><FaucetButton /></div>
+        </section>
       )}
     </>
   );
@@ -175,19 +159,15 @@ function GoalCard({ g }: { g: Goal }) {
   const p = plan?.progress ?? 0;
   return (
     <Link href={`/goal/${g.address}`} className="card goalcard lift">
-      <Ring value={p} size={72} stroke={7}><span style={{ fontSize: ".95rem" }}>{Math.round(p * 100)}%</span></Ring>
+      <Ring value={p} size={76} stroke={7}><span style={{ fontSize: "1rem" }}>{Math.round(p * 100)}%</span></Ring>
       <div className="meta">
         <span className="name">{g.meta.name}</span>
-        <span className="small">
-          <b className="num">{fmt(g.balance, 2)}</b> <span className="muted">/ {plan ? fmt(plan.targetUsdc, 2) : "…"} {sym}</span>
+        <span>
+          <b className="num">{fmt(g.balance, 2)}</b> <span className="muted small">/ {plan ? fmt(plan.targetUsdc, 2) : "…"} {sym}</span>
         </span>
-        {plan && plan.remainingUsdc > 0 && (
-          <span className="muted tiny">{fmt(plan.weeklyUsdc, 2)} {sym} a week · ≈ {fmtMoney(g.meta.cur, plan.weeklyNgnNow)}</span>
-        )}
-        <div className="pills" style={{ marginTop: 4 }}>
-          <span className="pill">{new Date(g.meta.due).toLocaleDateString("en-GB", { month: "short", year: "numeric" })}</span>
-          <span className="pill">{modeLabel(g.meta.mode, g.meta.asset, g.meta.cur)}</span>
-        </div>
+        <span className="muted small">
+          {new Date(g.meta.due).toLocaleDateString("en-GB", { month: "short", year: "numeric" })} · {modeLabel(g.meta.mode, g.meta.asset, g.meta.cur)}
+        </span>
       </div>
     </Link>
   );
@@ -197,19 +177,19 @@ function NewGoal({
   cur,
   currencies,
   onCur,
-  onCreated,
   send,
 }: {
   cur: string;
   currencies: string[];
   onCur: (c: string) => void;
-  onCreated: () => void;
   send: ReturnType<typeof useWallet>["sendTransaction"];
 }) {
+  const router = useRouter();
   const { connection } = useConnection();
   const { publicKey } = useWallet();
   const [asset, setAsset] = useState<AssetId>("USDC");
   const { data: rates, error: rateError } = useRates(cur, asset);
+  const { data: ticker } = useTicker();
   const [name, setName] = useState("");
   const [target, setTarget] = useState("");
   const [due, setDue] = useState("");
@@ -217,7 +197,12 @@ function NewGoal({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<React.ReactNode>(null);
 
-  const spot = rates?.history.length ? rates.history[rates.history.length - 1][1] : null;
+  // the goal is created with the live rate for exactly this currency + coin
+  const live = rates && rates.currency === cur && rates.asset === asset && rates.history.length ? rates : null;
+  const spot = live ? live.history[live.history.length - 1][1] : null;
+  // the estimate line updates at once: the ticker already holds every currency's rate
+  const t = ticker?.items.find((i) => i.code === cur);
+  const estSpot = spot ?? (asset === "EURC" ? t?.eurcSpot : t?.spot) ?? null;
   const curName = currencyInfo(cur).name;
   const peg = assetInfo(asset).pegName;
   const targetLocal = Number(target.replace(/[^\d.]/g, ""));
@@ -228,7 +213,7 @@ function NewGoal({
     setBusy(true);
     setMsg(null);
     try {
-      const { tx } = await buildCreateGoalTx(connection, publicKey, {
+      const { tx, goal } = await buildCreateGoalTx(connection, publicKey, {
         name: name.trim(),
         mode,
         targetNgn: targetLocal,
@@ -239,31 +224,29 @@ function NewGoal({
       });
       const sig = await send(tx, connection);
       await confirmTx(connection, sig, tx);
-      setMsg(<>Goal created. <a href={explorerTx(sig)} target="_blank" rel="noreferrer">View transaction</a></>);
-      setName(""); setTarget(""); setDue("");
-      onCreated();
+      setMsg(<>Goal created. Opening it…</>);
+      router.push(`/goal/${goal.toBase58()}`);
     } catch (e) {
       setMsg(<span className="error">{(e as Error).message}</span>);
-    } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div>
+    <div style={{ marginTop: 20 }}>
       <label>What are you saving for?
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Used car deposit" maxLength={60} />
       </label>
       <div className="formgrid">
-        <label>How much does it cost today? ({cur.toUpperCase()})
+        <label>What does it cost today? ({cur.toUpperCase()})
           <input value={target} onChange={(e) => setTarget(e.target.value)} inputMode="numeric" placeholder={fmt(3_500_000)} />
-          {targetLocal > 0 && spot && <span className="tiny">≈ {fmt(targetLocal / spot, 2)} {assetLabel(asset, CLUSTER)} at today&apos;s rate</span>}
+          {targetLocal > 0 && estSpot && <span className="small">≈ {fmt(targetLocal / estSpot, 2)} {assetLabel(asset, CLUSTER)} at today&apos;s rate</span>}
         </label>
         <label>When do you need it?
           <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
         </label>
       </div>
-      <div className="row" style={{ gap: 20, marginBottom: 18, alignItems: "flex-end" }}>
+      <div className="row" style={{ gap: 20, marginBottom: 8, alignItems: "flex-end" }}>
         <CurrencySelect value={cur} options={currencies} onChange={onCur} label="Plan in" />
         <div className="row">
           <span className="small muted">Save in</span>
@@ -276,19 +259,19 @@ function NewGoal({
           </div>
         </div>
       </div>
-      <p className="muted tiny" style={{ marginTop: -8 }}>
-        {asset === "EURC" ? "Euro Coin (Circle): follows the euro." : asset === "USDT" ? "Tether USD: follows the dollar." : "USD Coin (Circle): follows the dollar."}
+      <p className="muted small" style={{ margin: "0 0 18px" }}>
+        {asset === "EURC" ? "Euro Coin (Circle) follows the euro." : asset === "USDT" ? "Tether USD follows the dollar." : "USD Coin (Circle) follows the dollar."}
         {CLUSTER === "devnet" && asset === "EURC" && " On devnet, get test EURC from faucet.circle.com."}
         {CLUSTER === "devnet" && " USDT is mainnet-only."}
       </p>
-      <PegWarning text={rates ? pegWarning(asset, rates.peg) : null} />
+      <PegWarning text={live ? pegWarning(asset, live.peg) : null} />
       <fieldset style={{ marginTop: 14 }}>
         <legend>How is it priced?</legend>
         <label className="radio"><input type="radio" checked={mode === "dollar"} onChange={() => setMode("dollar")} />
-          <span><b>Follows the {peg}</b><br /><span className="muted small">Cars, phones, fees abroad: its {curName} price rises when the {curName} falls.</span></span>
+          <span><b>Follows the {peg}</b><br /><span className="muted small">Cars, phones, fees abroad: the {curName} price rises when the {curName} falls.</span></span>
         </label>
         <label className="radio"><input type="radio" checked={mode === "naira"} onChange={() => setMode("naira")} />
-          <span><b>Fixed in {curName}</b><br /><span className="muted small">E.g. rent already agreed. We add a safety buffer.</span></span>
+          <span><b>Fixed in {curName}</b><br /><span className="muted small">Rent already agreed, say. We add a safety buffer.</span></span>
         </label>
       </fieldset>
       {rateError && <p className="error">Rates unavailable: {rateError}</p>}
@@ -296,20 +279,9 @@ function NewGoal({
         <button className="cta" disabled={!valid || busy} onClick={create}>
           {busy ? <><Dots /> Confirm in your wallet</> : !spot ? "Loading rates…" : "Create goal on Solana"}
         </button>
-        <span className="muted tiny">Creates a {assetLabel(asset, CLUSTER)} account only your wallet controls (~0.002 SOL rent, returned when you close it).</span>
+        <span className="muted small">Creates a {assetLabel(asset, CLUSTER)} account only your wallet controls (~0.002 SOL rent, returned when you close it).</span>
       </div>
       {msg && <p>{msg}</p>}
     </div>
   );
-}
-
-const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
-
-// rate change → change in the local currency's own dollar value
-function localChange(rateChange: number) {
-  return 1 / (1 + rateChange) - 1;
-}
-
-function pct(x: number) {
-  return `${x > 0 ? "+" : ""}${(x * 100).toFixed(1)}%`;
 }

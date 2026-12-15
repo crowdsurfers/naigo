@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { availableCurrencies, fmtMoney, parseCurrency } from "./currencies.ts";
+import { availableCurrencies, fmtMoney, fmtMoneyShort, parseCurrency } from "./currencies.ts";
 import { assetsFor, isAssetId, pegDeviation } from "./assets.ts";
 import { goalMemo, parseGoalMeta } from "./meta.ts";
 import { assetLabel, modeLabel, pegWarning, planWords } from "./goalText.ts";
@@ -26,6 +26,15 @@ test("fmtMoney uses the currency's own symbol", () => {
   assert.match(fmtMoney("ngn", 1234567), /₦\s?1,234,567/);
   assert.match(fmtMoney("brl", 1000), /R\$\s?1\.000/);
   assert.match(fmtMoney("try", 50), /₺\s?50|50\s?₺/);
+});
+
+test("pesos whose symbol is a bare $ show the ISO code, never $", () => {
+  const ars = fmtMoney("ars", 1627.9, 2);
+  assert.match(ars, /ARS/);
+  assert.doesNotMatch(ars, /\$/);
+  assert.match(fmtMoneyShort("ars", 2_500_000), /ARS/);
+  assert.match(fmtMoney("brl", 10), /R\$/); // R$ is unambiguous, kept
+  assert.match(fmtMoney("ngn", 10), /₦/);
 });
 
 test("assets: devnet = Test USDC + EURC (no USDT); mainnet = USDC, EURC, USDT", () => {

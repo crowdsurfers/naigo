@@ -42,14 +42,29 @@ export function currencyInfo(code: string): Currency {
   return CANDIDATES.find((c) => c.code === code) ?? CANDIDATES[0];
 }
 
-/** "₦1,234,567" / "Rp1.234.567" etc. Whole units unless dp is given. */
+/**
+ * Symbol display for a currency: its own narrow symbol (₦, ₺, ₹), except where that symbol is a bare
+ * "$" (ARS and other pesos) — then the ISO code, so it can't be mistaken for US dollars or USDC.
+ */
+function symbolDisplay(c: Currency): "narrowSymbol" | "code" {
+  try {
+    const sym = new Intl.NumberFormat(c.locale, { style: "currency", currency: c.code.toUpperCase(), currencyDisplay: "narrowSymbol" })
+      .formatToParts(1)
+      .find((p) => p.type === "currency")?.value;
+    return sym === "$" ? "code" : "narrowSymbol";
+  } catch {
+    return "code";
+  }
+}
+
+/** "₦1,234,567" / "Rp1.234.567" / "ARS 1.627,90" etc. Whole units unless dp is given. */
 export function fmtMoney(code: string, n: number, dp = 0): string {
   const c = currencyInfo(code);
   try {
     return new Intl.NumberFormat(c.locale, {
       style: "currency",
       currency: c.code.toUpperCase(),
-      currencyDisplay: "narrowSymbol",
+      currencyDisplay: symbolDisplay(c),
       minimumFractionDigits: dp,
       maximumFractionDigits: dp,
     }).format(n);
@@ -65,7 +80,7 @@ export function fmtMoneyShort(code: string, n: number): string {
     return new Intl.NumberFormat(c.locale, {
       style: "currency",
       currency: c.code.toUpperCase(),
-      currencyDisplay: "narrowSymbol",
+      currencyDisplay: symbolDisplay(c),
       notation: "compact",
       maximumFractionDigits: 1,
     }).format(n);

@@ -1,10 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Bricolage_Grotesque, Inter } from "next/font/google";
 import Providers from "./providers";
 import { Header, DataBadge } from "./ui";
+import Ticker from "./Ticker";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], display: "swap", variable: "--font" });
+const display = Bricolage_Grotesque({ subsets: ["latin"], display: "swap", variable: "--font-display" });
 
 export const metadata: Metadata = {
   title: "Naigo — Hedge your goal against your currency",
@@ -15,10 +17,11 @@ export const viewport: Viewport = { themeColor: "#0a0b0a" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={inter.variable}>
+    <html lang="en" className={`${inter.variable} ${display.variable}`}>
       <body>
         <Providers>
           <Header />
+          <Ticker />
           <main className="main">{children}</main>
           <footer className="footer">
             <DataBadge />

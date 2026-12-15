@@ -117,14 +117,17 @@ export default function GoalPage() {
             value={<CountUp value={goal.meta.mode === "dollar" ? plan.targetNgnAtDue : goal.meta.targetNgn} format={(n) => money(n)} />}
             hint={goal.meta.mode === "dollar" ? `was ${money(goal.meta.targetNgn)} when you started` : "target includes a safety buffer"}
           />
-          {protectedLocal !== null && (
+          {protectedLocal !== null && (Math.abs(protectedLocal) < 1 ? (
+            // under one unit of the currency is noise, not a loss: neutral, no sign
+            <Stat label={`Value protected vs holding ${curName}`} value={<span className="muted">≈ {money(0)}</span>} hint="each deposit at its day's rate vs today" />
+          ) : (
             <Stat
               label={`Value protected vs holding ${curName}`}
               value={<CountUp value={Math.abs(protectedLocal)} format={(n) => `${protectedLocal >= 0 ? "+" : "−"}${money(n)}`} />}
               change="each deposit at its day's rate vs today"
               tone={protectedLocal >= 0 ? "up" : "down"}
             />
-          )}
+          ))}
         </div>
       )}
 
@@ -253,7 +256,7 @@ function Contribute({ goal, spot, suggested, preset, onDone }: { goal: Goal; spo
           <div className="row" style={{ marginTop: 18 }}>
             <a className="ghost button" href={`https://wa.me/?text=${encodeURIComponent(share)}`} target="_blank" rel="noreferrer">Share on WhatsApp</a>
             <button className="ghost" onClick={async () => { await navigator.clipboard.writeText(pageUrl); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
-              {copied ? "Copied ✓" : "Copy link"}
+              {copied ? "Link copied" : "Copy link"}
             </button>
           </div>
           <div style={{ marginTop: 16 }}>
@@ -351,13 +354,13 @@ function WhereMoneyIs({ goal, isOwner }: { goal: Goal; isOwner: boolean }) {
         <div className="addr small">
           <span className="muted">Goal account</span>
           <code>{short(goal.address)}</code>
-          <button className="ghost" onClick={copy} style={{ padding: "6px 12px" }}>{copied ? "Copied ✓" : "Copy"}</button>
+          <button className="ghost" onClick={copy} style={{ padding: "6px 12px" }}>{copied ? "Copied" : "Copy"}</button>
           <a href={explorerAddr(goal.address)} target="_blank" rel="noreferrer">Explorer ↗</a>
         </div>
         <div className="addr small">
           <span className="muted">Controlled by</span>
           <a href={explorerAddr(goal.owner)} target="_blank" rel="noreferrer"><code>{short(goal.owner)}</code></a>
-          <span className="good">✓{isOwner && " you"}</span>
+          {isOwner && <span className="good">that’s you</span>}
         </div>
         <span className="muted tiny">
           A {sym} account only {isOwner ? "your" : "the owner's"} wallet controls. Phantom shows your main balance only — goal money appears here.

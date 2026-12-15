@@ -103,7 +103,7 @@ export function Dots() {
 /** Stat card: small muted label, big bold number, optional small coloured change. */
 export function Stat({ label, value, change, tone, hint }: { label: string; value: React.ReactNode; change?: React.ReactNode; tone?: "up" | "down"; hint?: React.ReactNode }) {
   return (
-    <div className="stat lift">
+    <div className="stat">
       <span className="label">{label}</span>
       <b>{value}</b>
       {change && <span className={`change ${tone ?? ""}`}>{tone === "up" ? "▲" : tone === "down" ? "▼" : null} {change}</span>}
@@ -179,8 +179,8 @@ export function CurrencySelect({ value, options, onChange, label = "Your currenc
   const list = options.length ? options : [value];
   return (
     <label className="inline">
-      <span className="small">{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)}>
+      {label && <span className="small">{label}</span>}
+      <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label || "Your currency"}>
         {list.map((c) => (
           <option key={c} value={c}>{c.toUpperCase()} — {currencyInfo(c).label}</option>
         ))}
