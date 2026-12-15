@@ -1,12 +1,29 @@
 "use client";
 // 90-day goal stress test: coverage of this goal by the wallet's current holdings, day by day,
 // vs the same value held in the goal's stablecoin. Plain SVG; colours validated for the dark card (dataviz skill).
-import { useEffect, useRef, useState } from "react";
+// Smooth monotone curves (never overshoot the data), gradient area under the wallet line.
+import { useEffect, useId, useRef, useState } from "react";
 import { fmtPct, niceTicks, type StressResult } from "@/lib/readiness";
 
-const C_WALLET = "#338ced"; // categorical slot 1 (dark)
-const C_USDC = "#e76624"; // categorical slot 2 (dark)
-const H = 230;
+const C_WALLET = "#4d8cf0"; // validated on #131513 with C_USDC: band, chroma, CVD ΔE 29.7, contrast all pass
+const C_USDC = "#80ad10"; // the stablecoin line: lime family, darkened into the dark-mode lightness band
+const H = 250;
+
+/** Monotone cubic (Fritsch–Carlson) path through points: smooth, no overshoot. */
+function smooth(pts: [number, number][]) {
+  const n = pts.length;
+  if (n < 3) return pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join("");
+  const dx: number[] = [], m: number[] = [], t: number[] = [];
+  for (let i = 0; i < n - 1; i++) { dx[i] = pts[i + 1][0] - pts[i][0]; m[i] = (pts[i + 1][1] - pts[i][1]) / (dx[i] || 1); }
+  t[0] = m[0]; t[n - 1] = m[n - 2];
+  for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (3 * (dx[i - 1] + dx[i])) / ((2 * dx[i] + dx[i - 1]) / m[i - 1] + (dx[i] + 2 * dx[i - 1]) / m[i]);
+  let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], h = dx[i] / 3;
+    d += `C${(x0 + h).toFixed(1)},${(y0 + t[i] * h).toFixed(1)} ${(x1 - h).toFixed(1)},${(y1 - t[i + 1] * h).toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
+  }
+  return d;
+}
 const M0 = { top: 14, right: 74, bottom: 26 };
 
 const day = (ts: number) => new Date(ts).toLocaleDateString("en-NG", { day: "numeric", month: "short", timeZone: "UTC" });
@@ -20,6 +37,7 @@ export default function StressChart({ result, asset = "USDC" }: { result: Stress
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(320); // start narrow so the box never stretches before measuring
   const [hover, setHover] = useState<number | null>(null);
+  const gid = useId().replace(/:/g, "");
 
   useEffect(() => {
     const el = box.current;
@@ -39,7 +57,8 @@ export default function StressChart({ result, asset = "USDC" }: { result: Stress
   const ih = H - M.top - M.bottom;
   const x = (i: number) => M.left + (s.length === 1 ? 0 : (i / (s.length - 1)) * iw);
   const y = (v: number) => M.top + ih - (v / maxV) * ih;
-  const path = (k: "wallet" | "usdc") => s.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(d[k]).toFixed(1)}`).join("");
+  const path = (k: "wallet" | "usdc") => smooth(s.map((d, i) => [x(i), y(d[k])]));
+  const area = `${path("wallet")}L${x(s.length - 1).toFixed(1)},${y(0).toFixed(1)}L${x(0).toFixed(1)},${y(0).toFixed(1)}Z`;
 
   const n = s.length - 1;
   const xTicks = iw < 320 ? [0, Math.floor(n / 2), n] : [0, Math.floor(n / 3), Math.floor((2 * n) / 3), n];
@@ -71,19 +90,27 @@ export default function StressChart({ result, asset = "USDC" }: { result: Stress
       </div>
       <div ref={box} className="chartbox">
         <svg width={w} height={H} role="img" aria-label={`Goal stress test over ${s.length} days. ${stressSentence(result)}`}>
+          <defs>
+            <linearGradient id={`area-${gid}`} x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0" stopColor={C_WALLET} stopOpacity={0.32} />
+              <stop offset="1" stopColor={C_WALLET} stopOpacity={0} />
+            </linearGradient>
+          </defs>
           {ticks.map((v) => (
             <g key={v}>
-              <line x1={M.left} x2={M.left + iw} y1={y(v)} y2={y(v)} stroke="var(--line)" strokeWidth={1} />
+              <line x1={M.left} x2={M.left + iw} y1={y(v)} y2={y(v)} stroke="rgba(255,255,255,.06)" strokeWidth={1} />
               <text x={M.left - 6} y={y(v) + 4} textAnchor="end" className="axis">{pct(v)}</text>
             </g>
           ))}
           {xTicks.map((i) => (
             <text key={i} x={x(i)} y={H - 8} textAnchor={i === 0 ? "start" : i === s.length - 1 ? "end" : "middle"} className="axis">{day(s[i].ts)}</text>
           ))}
-          <line x1={M.left} x2={M.left + iw} y1={y(1)} y2={y(1)} stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="5 4" />
+          <path d={area} fill={`url(#area-${gid})`} />
+          <line x1={M.left} x2={M.left + iw} y1={y(1)} y2={y(1)} stroke="var(--text)" strokeOpacity={0.55} strokeWidth={1.5} strokeDasharray="6 5" />
+          <text x={M.left + 4} y={y(1) - 6} className="axis">goal 100%</text>
 
-          <path d={path("usdc")} fill="none" stroke={C_USDC} strokeWidth={2} strokeLinejoin="round" />
-          <path d={path("wallet")} fill="none" stroke={C_WALLET} strokeWidth={2} strokeLinejoin="round" />
+          <path d={path("usdc")} fill="none" stroke={C_USDC} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+          <path d={path("wallet")} fill="none" stroke={C_WALLET} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />
 
           {/* worst days, ringed in the card colour so they sit cleanly on the lines */}
           <circle cx={x(iWorstU)} cy={y(result.worstUsdc.usdc)} r={5} fill={C_USDC} stroke="var(--card)" strokeWidth={2} />
@@ -98,9 +125,10 @@ export default function StressChart({ result, asset = "USDC" }: { result: Stress
 
           {hd && hover !== null && (
             <g pointerEvents="none">
-              <line x1={x(hover)} x2={x(hover)} y1={M.top} y2={M.top + ih} stroke="var(--muted)" strokeWidth={1} />
-              <circle cx={x(hover)} cy={y(hd.usdc)} r={4} fill={C_USDC} stroke="var(--card)" strokeWidth={2} />
-              <circle cx={x(hover)} cy={y(hd.wallet)} r={4} fill={C_WALLET} stroke="var(--card)" strokeWidth={2} />
+              <line x1={x(hover)} x2={x(hover)} y1={M.top} y2={M.top + ih} stroke="var(--text)" strokeOpacity={0.5} strokeWidth={1} strokeDasharray="3 4" />
+              <circle cx={x(hover)} cy={y(hd.usdc)} r={5} fill={C_USDC} stroke="var(--card)" strokeWidth={2} />
+              <circle cx={x(hover)} cy={y(hd.wallet)} r={11} fill={C_WALLET} opacity={0.22} />
+              <circle cx={x(hover)} cy={y(hd.wallet)} r={5.5} fill={C_WALLET} stroke="var(--card)" strokeWidth={2} />
             </g>
           )}
           <rect
@@ -110,7 +138,7 @@ export default function StressChart({ result, asset = "USDC" }: { result: Stress
           />
         </svg>
         {hd && hover !== null && (
-          <div className="tip small" style={{ left: Math.min(Math.max(x(hover) - 80, 0), w - 170), top: 4 }}>
+          <div className="tip small" style={{ left: x(hover) < w / 2 ? x(hover) + 14 : Math.max(0, x(hover) - 14 - 170), top: 4 }}>
             <b>{day(hd.ts)}</b>
             <span><i style={{ background: C_WALLET }} /> Wallet {pct(hd.wallet)}</span>
             <span><i style={{ background: C_USDC }} /> {asset} {pct(hd.usdc)}</span>

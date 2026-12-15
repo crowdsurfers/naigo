@@ -11,6 +11,7 @@ import { fmtMoney, fmtMoneyShort } from "@/lib/currencies";
 import type { AssetId } from "@/lib/assets";
 import { assetLabel } from "@/lib/goalText";
 import StressChart, { stressSentence } from "./StressChart";
+import { Callout, Dots } from "../../ui";
 
 interface Excluded {
   mint: string;
@@ -145,47 +146,44 @@ export default function WalletCheck({
 
   return (
     <section className="card" id="wallet-check">
-      <h2>Check a wallet against this goal</h2>
-      <p className="small"><span className="pill">Reads this wallet on Solana mainnet (read-only)</span></p>
-      <p className="muted small">
-        Nothing is signed. Could this wallet&apos;s holdings pay for what this goal still needs, today and after a bad week?
-      </p>
+      <div className="row between" style={{ marginBottom: 6 }}>
+        <h2 style={{ margin: 0 }}>Is a wallet ready for this goal?</h2>
+        <span className="pill accent">Solana mainnet · read-only</span>
+      </div>
+      <p className="muted small" style={{ marginTop: 0 }}>Could these holdings pay what the goal still needs, today and after a bad week? Nothing is signed.</p>
       <div className="row">
-        <input className="grow" value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Paste any Solana wallet address" spellCheck={false} />
-        <button disabled={busy || !addr.trim()} onClick={() => check()}>{busy ? "Checking…" : "Check wallet"}</button>
+        <input className="grow" value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Paste any Solana wallet address" spellCheck={false} aria-label="Solana wallet address" />
+        <button disabled={busy || !addr.trim()} onClick={() => check()}>{busy ? "Checking" : "Check wallet"}</button>
         {publicKey && addr !== publicKey.toBase58() && (
           <button className="ghost" onClick={() => { setAddr(publicKey.toBase58()); check(publicKey.toBase58()); }}>Use my wallet</button>
         )}
       </div>
-      {busy && <p className="muted small" aria-live="polite">{stage ?? "Checking…"} <span className="tiny">(up to 20 seconds)</span></p>}
+      {busy && (
+        <div className="loading small" aria-live="polite" style={{ marginTop: 14 }}>
+          <Dots /> <span>{stage ?? "Checking"}</span> <span className="muted tiny">up to 20 s</span>
+        </div>
+      )}
       {err && <p className="error">{err}</p>}
 
       {data && r && (
         <div className="check">
-          {data.note && <p className="muted small">{data.note}</p>}
-          {!!data.missingHistory && (
-            <p className="muted tiny">
-              Price history for {data.missingHistory} holding{data.missingHistory === 1 ? "" : "s"} didn&apos;t load in time; counted as 0 after a bad week.
-            </p>
-          )}
           {r.coverageToday === null ? (
-            <p>This goal is already fully funded — nothing more needed.</p>
+            <Callout kind="info">This goal is already fully funded — nothing more needed.</Callout>
           ) : (
             <>
-              <div className="stats">
-                <div className="stat">
-                  <span className="muted small">Today</span>
-                  <span className="small">Wallet value: {ngn(r.totalUsd)} · Goal still needs: {ngn(r.needUsd)}</span>
-                  <b className={r.coverageToday >= 1 ? "good" : undefined}>{fmtCoverage(r.coverageToday).text}</b>
+              <div className="coverage">
+                <div className={`covcard ${r.coverageToday >= 1 ? "" : "short"}`}>
+                  <span className="label muted small">Today</span>
+                  <Coverage x={r.coverageToday} />
+                  <span className="detail">Wallet {ngn(r.totalUsd)} · goal still needs {ngn(r.needUsd)}</span>
                 </div>
-                <div className="stat">
-                  <span className="muted small">After a bad week</span>
-                  <span className="small">Wallet value: {ngn(r.safeUsd)} · Goal still needs: {ngn(r.needUsd)}</span>
-                  <b className={r.coverageBadWeek! >= 1 ? "good" : "bad"}>{fmtCoverage(r.coverageBadWeek!).text}</b>
-                  <span className="muted tiny">if every holding has a 1-in-6 bad week</span>
+                <div className={`covcard ${r.coverageBadWeek! >= 1 ? "" : "short"}`}>
+                  <span className="label muted small">After a bad week</span>
+                  <Coverage x={r.coverageBadWeek!} badWhenShort />
+                  <span className="detail">Wallet {ngn(r.safeUsd)} · if every holding has a 1-in-6 bad week</span>
                 </div>
               </div>
-              <p className="small">
+              <p className="small" style={{ margin: 0 }}>
                 {r.coverageToday === 0
                   ? "This wallet holds nothing we could price."
                   : r.coverageBadWeek! >= 1
@@ -202,57 +200,22 @@ export default function WalletCheck({
                 )}
               </p>
               {r.concentration && (
-                <p className="nudge small">
-                  <b>{r.concentration.symbol}</b> is {pct(r.concentration.share)} of this wallet — one bad week in a single token moves your whole goal.
-                </p>
+                <Callout title={`${pct(r.concentration.share)} of this wallet is one token`}>
+                  <b>{r.concentration.symbol}</b> — one bad week in a single token moves your whole goal.
+                </Callout>
               )}
             </>
           )}
 
-          <div className="tablewrap"><table className="holdings">
-            <thead>
-              <tr><th>Token</th><th>Value</th><th>Bad week</th><th>Safe value</th></tr>
-            </thead>
-            <tbody>
-              {(showAll ? r.holdings : r.holdings.slice(0, 8)).map((h) => (
-                <tr key={h.mint}>
-                  <td>{h.symbol}</td>
-                  <td>{ngnShort(h.valueUsd)}</td>
-                  <td className={h.weeklyDrop > 0.15 ? "bad" : "muted"}>{h.noHistory ? "no history" : pct(-h.weeklyDrop)}</td>
-                  <td>{ngnShort(h.safeUsd)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table></div>
-          {r.holdings.length > 8 && (
-            <button className="ghost" onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show all ${r.holdings.length}`}</button>
-          )}
-          {r.holdings.length === 0 && <p className="muted small">No priced holdings found in this wallet.</p>}
-
-          {data.excluded.length > 0 && (
-            <details className="small">
-              <summary>{data.excluded.length} token{data.excluded.length === 1 ? "" : "s"} excluded as spam, dust or unsellable</summary>
-              <ul>
-                {excludedByReason.map(([reason, list]) => (
-                  <li key={reason}>
-                    <b>{list.length}</b> {reason}
-                    <span className="muted"> — {list.slice(0, 12).map((e) => e.symbol ?? short(e.mint)).join(", ")}{list.length > 12 ? "…" : ""}</span>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-
           {stressMsg && (
-            <div className="check">
-              <h3>Goal stress test: the last 90 days</h3>
+            <div className="stack">
+              <h3>The last 90 days</h3>
               {stressMsg.kind !== "too-small" && stressMsg.kind !== "always-covered" && (
-                <p className="small">
-                  What share of this goal would the wallet&apos;s <b>current</b> holdings have covered on each of the last 90 days,
-                  compared with the same total value kept in {asset}?
+                <p className="muted small" style={{ margin: 0 }}>
+                  How much of this goal the wallet&apos;s <b>current</b> holdings would have covered each day, vs the same value kept in {asset}.
                 </p>
               )}
-              <p className="nudge">{stressMsg.text}</p>
+              <Callout kind="info">{stressMsg.text}</Callout>
               {stress && stressMsg.kind !== "too-small" && stressMsg.kind !== "always-covered" && <StressChart result={stress} asset={asset} />}
             </div>
           )}
@@ -261,25 +224,78 @@ export default function WalletCheck({
             <div className="action">
               {CLUSTER === "devnet" ? (
                 <>
-                  <button onClick={() => onLockIn(r.lockInUsdc)}>Lock it in (devnet test): move {fmt(r.lockInUsdc, 2)} test {asset} into this goal</button>
+                  <button className="cta" onClick={() => onLockIn(r.lockInUsdc)}>Lock it in (devnet test): move {fmt(r.lockInUsdc, 2)} test {asset} into this goal</button>
                   <span className="muted tiny">The check reads real mainnet holdings; this deposit uses devnet test money.</span>
                 </>
               ) : (
                 <>
-                  <button onClick={() => onLockIn(r.lockInUsdc)}>Lock it in: move {fmt(r.lockInUsdc, 2)} {sym} into this goal</button>
+                  <button className="cta" onClick={() => onLockIn(r.lockInUsdc)}>Lock it in: move {fmt(r.lockInUsdc, 2)} {sym} into this goal</button>
                   <span className="muted tiny">
-                    Opens the deposit form below with this amount. You&apos;ll need that much {sym} in the connected wallet.
+                    Opens the deposit form with this amount. You&apos;ll need that much {sym} in the connected wallet.
                   </span>
                 </>
               )}
             </div>
           )}
-          <p className="muted tiny">
+
+          <details className="small">
+            <summary>Holdings ({r.holdings.length}){data.excluded.length > 0 && ` · ${data.excluded.length} excluded as spam, dust or unsellable`}</summary>
+            <div className="stack" style={{ marginTop: 12 }}>
+              {data.note && <p className="muted small" style={{ margin: 0 }}>{data.note}</p>}
+              {!!data.missingHistory && (
+                <p className="muted tiny" style={{ margin: 0 }}>
+                  Price history for {data.missingHistory} holding{data.missingHistory === 1 ? "" : "s"} didn&apos;t load in time; counted as 0 after a bad week.
+                </p>
+              )}
+              <div className="tablewrap"><table className="holdings">
+                <thead>
+                  <tr><th>Token</th><th>Value</th><th>Bad week</th><th>Safe value</th></tr>
+                </thead>
+                <tbody>
+                  {(showAll ? r.holdings : r.holdings.slice(0, 8)).map((h) => (
+                    <tr key={h.mint}>
+                      <td>{h.symbol}</td>
+                      <td>{ngnShort(h.valueUsd)}</td>
+                      <td className={h.weeklyDrop > 0.15 ? "bad" : "muted"}>{h.noHistory ? "no history" : pct(-h.weeklyDrop)}</td>
+                      <td>{ngnShort(h.safeUsd)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table></div>
+              {r.holdings.length > 8 && (
+                <div><button className="ghost" onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show all ${r.holdings.length}`}</button></div>
+              )}
+              {r.holdings.length === 0 && <p className="muted small">No priced holdings found in this wallet.</p>}
+              {data.excluded.length > 0 && (
+                <ul style={{ margin: 0 }}>
+                  {excludedByReason.map(([reason, list]) => (
+                    <li key={reason}>
+                      <b>{list.length}</b> {reason}
+                      <span className="muted"> — {list.slice(0, 12).map((e) => e.symbol ?? short(e.mint)).join(", ")}{list.length > 12 ? "…" : ""}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </details>
+          <p className="muted tiny" style={{ margin: 0 }}>
             Wallet {short(data.address)} on Solana mainnet · bad week = each token&apos;s 1σ weekly move from 90 days of daily prices ·
-            prices and history from CoinGecko, checked {new Date(data.fetchedAt).toLocaleTimeString("en-NG")}
+            prices and history from CoinGecko, checked {new Date(data.fetchedAt).toLocaleTimeString("en-GB")}
           </p>
         </div>
       )}
     </section>
+  );
+}
+
+/** Splits fmtCoverage's text into a big figure and a small status line ("2.5× the goal" / "✓ Fully covered"). */
+function Coverage({ x, badWhenShort }: { x: number; badWhenShort?: boolean }) {
+  const c = fmtCoverage(x);
+  const [status, figure] = c.full ? c.text.split(" — ") : ["", c.text.replace(/ covered$/, "")];
+  return (
+    <>
+      <span className={`big ${c.full ? "good" : badWhenShort ? "bad" : ""}`}>{figure ?? c.text}</span>
+      <span className={`small ${c.full ? "good" : "muted"}`} style={{ position: "relative", fontWeight: 600 }}>{c.full ? status : "covered"}</span>
+    </>
   );
 }

@@ -1,8 +1,10 @@
-# Naira Goals: save in dollars, plan in your currency
+# Naigo: hedge your goal against your currency
+
+*Save in dollars. Plan in your currency.*
 
 **Long Tail hackathon (CoinGecko API × Superteam), Consumer Apps track**
 
-People in high-inflation economies save for things whose local price keeps rising: a used car deposit, a laptop, school fees, next year's rent. Savings kept in naira, pesos, lira or rupees lose value as the currency falls. Naira Goals (built first for Nigeria, now for any supported currency) lets you:
+People in high-inflation economies save for things whose local price keeps rising: a used car deposit, a laptop, school fees, next year's rent. Savings kept in naira, pesos, lira or rupees lose value as the currency falls. Naigo (built first for Nigeria, now for any supported currency) lets you:
 
 1. **Create a savings goal on Solana.** Each goal gets its own stablecoin account (USDC by default, or EURC / USDT). Your wallet is the only authority on it: the app never holds funds and there is no custom program to trust.
 2. **Get a weekly plan from live exchange-rate data.** CoinGecko's history of your currency against the goal's stablecoin (one year of daily data plus the live price) gives the trend and volatility. The app turns that into a weekly top-up amount and the expected local cost on the due date.

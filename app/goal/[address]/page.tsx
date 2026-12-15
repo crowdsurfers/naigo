@@ -10,7 +10,7 @@ import { buildDepositTx, buildWithdrawTx, confirmTx, fetchActivity, fetchGoal, t
 import { CLUSTER, explorerAddr, explorerTx } from "@/lib/config";
 import { currencyInfo, fmtMoney } from "@/lib/currencies";
 import { assetLabel, modeLabel, pegWarning, planWords } from "@/lib/goalText";
-import { FaucetButton, PegWarning, Progress, WalletButton } from "../../ui";
+import { Callout, CountUp, Dots, FaucetButton, PegWarning, Ring, Stat, WalletButton } from "../../ui";
 import WalletCheck from "./WalletCheck";
 
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
@@ -62,57 +62,101 @@ export default function GoalPage() {
   const protectedLocal = h && deposits.length ? nairaProtected(h, deposits) : null;
 
   if (err) return <section className="card"><p className="error">{err}</p></section>;
-  if (!goal) return <p className="muted">Loading goal from the chain…</p>;
+  if (!goal) return <div className="loading small muted"><Dots /> Loading goal from the chain</div>;
 
   const isOwner = publicKey?.toBase58() === goal.owner;
   const cur = goal.meta.cur;
   const curName = currencyInfo(cur).name;
   const money = (n: number, dp = 0) => fmtMoney(cur, n, dp);
   const sym = assetLabel(goal.meta.asset, CLUSTER);
+  const progress = plan?.progress ?? 0;
 
   return (
     <>
       <section className="card">
-        <div className="row between">
-          <h1>{goal.meta.name}</h1>
-          <span className="pill">{modeLabel(goal.meta.mode, goal.meta.asset, cur)} · {cur.toUpperCase()} · {sym}</span>
-        </div>
-        <p className="muted">
-          Due {new Date(goal.meta.due).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}
-          {plan && <> · {Math.ceil(plan.daysLeft)} days left</>} · owned by{" "}
-          <a href={explorerAddr(goal.owner)} target="_blank" rel="noreferrer">{short(goal.owner)}</a>
-        </p>
-        {rateError && <p className="error">Rates unavailable: {rateError}</p>}
-        {!plan && !rateError && <p className="muted small">Loading live {cur.toUpperCase()} rates from CoinGecko…</p>}
-        <PegWarning text={ready ? pegWarning(goal.meta.asset, ready.peg) : null} />
-        {plan && (
-          <>
-            <Progress value={plan.progress} />
-            <div className="stats">
-              <div className="stat"><span className="muted small">Saved</span><b>{fmt(goal.balance, 2)} {sym}</b><span className="muted tiny">≈ {money(plan.savedNgnNow)} today</span></div>
-              <div className="stat"><span className="muted small">Target</span><b>{fmt(plan.targetUsdc, 2)} {sym}</b>
-                <span className="muted tiny">{goal.meta.mode === "dollar" ? `≈ ${money(plan.targetNgnAtDue)} expected on due date` : `covers ${money(goal.meta.targetNgn)} with a safety buffer`}</span></div>
-              <div className="stat"><span className="muted small">Put aside weekly</span><b>{fmt(plan.weeklyUsdc, 2)} {sym}</b><span className="muted tiny">≈ {money(plan.weeklyNgnNow)} at today&apos;s rate</span></div>
-              {protectedLocal !== null && (
-                <div className="stat"><span className="muted small">Value protected vs holding {curName}</span>
-                  <b className={protectedLocal >= 0 ? "good" : "bad"}>{protectedLocal >= 0 ? "+" : "−"}{money(Math.abs(protectedLocal))}</b>
-                  <span className="muted tiny">each deposit valued at its day&apos;s rate vs today</span></div>
-              )}
+        <div className="goaltop">
+          <Ring value={progress} size={148} stroke={12}>
+            <div>
+              <div style={{ fontSize: "1.9rem" }}><CountUp value={progress * 100} format={(n) => `${Math.round(n)}%`} /></div>
+              <div className="muted tiny" style={{ fontWeight: 500 }}>saved</div>
             </div>
-            {plan.nudge && <p className="nudge">{plan.nudge}</p>}
-            {goal.meta.mode === "dollar" && (
-              <p className="muted small">
-                When you created this goal it cost {money(goal.meta.targetNgn)} ({money(goal.meta.rate, 2)}/{goal.meta.asset}). At today&apos;s rate the same thing costs about {money(plan.targetUsdc * plan.spot)}.
-              </p>
-            )}
-          </>
-        )}
+          </Ring>
+          <div className="info">
+            <h1>{goal.meta.name}</h1>
+            <div className="amounts">
+              <CountUp value={goal.balance} format={(n) => fmt(n, 2)} /> <span className="of">/ {plan ? fmt(plan.targetUsdc, 2) : "…"} {sym}</span>
+            </div>
+            {plan && <span className="muted small">≈ {money(plan.savedNgnNow)} today</span>}
+            <div className="pills">
+              <span className="pill accent">
+                Due {new Date(goal.meta.due).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
+                {plan && <> · {Math.ceil(plan.daysLeft)} days</>}
+              </span>
+              <span className="pill">{modeLabel(goal.meta.mode, goal.meta.asset, cur)}</span>
+              <span className="pill">{cur.toUpperCase()} · {sym}</span>
+            </div>
+          </div>
+        </div>
+        {rateError && <p className="error">Rates unavailable: {rateError}</p>}
+        {!plan && !rateError && <div className="loading small muted" style={{ marginTop: 18 }}><Dots /> Loading live {cur.toUpperCase()} rates from CoinGecko</div>}
+        <div className="stack" style={{ marginTop: plan?.nudge || (ready && ready.peg.warn) ? 20 : 0 }}>
+          <PegWarning text={ready ? pegWarning(goal.meta.asset, ready.peg) : null} />
+          {plan?.nudge && <Callout kind="info">{plan.nudge}</Callout>}
+        </div>
       </section>
+
+      {plan && (
+        <div className="stats">
+          <Stat
+            label="Put aside weekly"
+            value={<><CountUp value={plan.weeklyUsdc} format={(n) => fmt(n, 2)} /> <span className="muted" style={{ fontSize: "1rem" }}>{sym}</span></>}
+            hint={`≈ ${money(plan.weeklyNgnNow)} at today's rate`}
+          />
+          <Stat
+            label={goal.meta.mode === "dollar" ? "Cost on the due date" : "Fixed cost"}
+            value={<CountUp value={goal.meta.mode === "dollar" ? plan.targetNgnAtDue : goal.meta.targetNgn} format={(n) => money(n)} />}
+            hint={goal.meta.mode === "dollar" ? `was ${money(goal.meta.targetNgn)} when you started` : "target includes a safety buffer"}
+          />
+          {protectedLocal !== null && (
+            <Stat
+              label={`Value protected vs holding ${curName}`}
+              value={<CountUp value={Math.abs(protectedLocal)} format={(n) => `${protectedLocal >= 0 ? "+" : "−"}${money(n)}`} />}
+              change="each deposit at its day's rate vs today"
+              tone={protectedLocal >= 0 ? "up" : "down"}
+            />
+          )}
+        </div>
+      )}
+
+      {plan && <Contribute goal={goal} spot={plan.spot} suggested={plan.weeklyUsdc} preset={preset} onDone={load} />}
 
       <WhereMoneyIs goal={goal} isOwner={isOwner} />
 
-      {plan && <Contribute goal={goal} spot={plan.spot} suggested={plan.weeklyUsdc} preset={preset} onDone={load} />}
       {isOwner && <Withdraw goal={goal} onDone={load} />}
+
+      <section className="card">
+        <div className="row between" style={{ marginBottom: 8 }}><h2 style={{ margin: 0 }}>Activity</h2><button className="ghost" onClick={load}>Refresh</button></div>
+        {activity === null && <div className="loading small muted"><Dots /> Reading transactions</div>}
+        {activity?.length === 0 && <p className="muted small">No deposits yet. Share the link above so family can chip in.</p>}
+        <ul className="activity">
+          {activity?.map((a) => (
+            <li key={a.sig}>
+              <span className={`dot ${a.amount > 0 ? "in" : "out"}`} aria-hidden>{a.amount > 0 ? "↓" : "↑"}</span>
+              <span className="what">
+                <span>
+                  <span className={`amt ${a.amount > 0 ? "good" : "bad"}`}>{a.amount > 0 ? "+" : ""}{fmt(a.amount, 2)} {sym}</span>{" "}
+                  <span className="muted small">
+                    {a.amount > 0 && a.from ? (a.from === goal.owner ? "from you" : `from ${short(a.from)}`) : "withdrawn"}
+                  </span>
+                </span>
+                {a.note && <span className="small">“{a.note}”</span>}
+                {h && a.amount > 0 && <span className="muted tiny">{money(a.amount * rateAt(h, a.ts))} then → {money(a.amount * rateAt(h, Date.now()))} now</span>}
+              </span>
+              <a className="small" href={explorerTx(a.sig)} target="_blank" rel="noreferrer">{new Date(a.ts).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</a>
+            </li>
+          ))}
+        </ul>
+      </section>
 
       {plan && ready && (
         <WalletCheck
@@ -130,25 +174,6 @@ export default function GoalPage() {
           }}
         />
       )}
-
-      <section className="card">
-        <div className="row between"><h2>Activity</h2><button className="ghost" onClick={load}>Refresh</button></div>
-        {activity === null && <p className="muted">Reading transactions…</p>}
-        {activity?.length === 0 && <p className="muted">No deposits yet. Share the link below the contribute box to let family chip in.</p>}
-        <ul className="activity">
-          {activity?.map((a) => (
-            <li key={a.sig}>
-              <span className={a.amount > 0 ? "good" : "bad"}>{a.amount > 0 ? "+" : ""}{fmt(a.amount, 2)} {sym}</span>
-              <span className="muted small">
-                {a.amount > 0 && a.from ? (a.from === goal.owner ? "you" : short(a.from)) : "withdrawn"}
-                {a.note && <> · “{a.note}”</>}
-                {h && a.amount > 0 && <> · {money(a.amount * rateAt(h, a.ts))} then → {money(a.amount * rateAt(h, Date.now()))} now</>}
-              </span>
-              <a className="small" href={explorerTx(a.sig)} target="_blank" rel="noreferrer">{new Date(a.ts).toLocaleDateString("en-GB")}</a>
-            </li>
-          ))}
-        </ul>
-      </section>
     </>
   );
 }
@@ -164,6 +189,7 @@ function Contribute({ goal, spot, suggested, preset, onDone }: { goal: Goal; spo
   const [msg, setMsg] = useState<React.ReactNode>(null);
   const [qr, setQr] = useState<string | null>(null);
   const [pageUrl, setPageUrl] = useState("");
+  const [copied, setCopied] = useState(false);
 
   const amount = Math.floor((Number(local.replace(/[^\d.]/g, "")) / spot) * 100) / 100;
 
@@ -199,50 +225,53 @@ function Contribute({ goal, spot, suggested, preset, onDone }: { goal: Goal; spo
     }
   }
 
-  const share = `Help me save for "${goal.meta.name}" — chip in here: ${pageUrl}`;
+  const share = `Help me save for "${goal.meta.name}" on Naigo — chip in here: ${pageUrl}`;
 
   return (
     <section className="card" id="contribute">
       <h2>Add to this goal</h2>
-      <p className="muted small">Anyone can contribute — you, or family and friends with the link.</p>
       <div className="contribute">
         <div className="grow">
-          <label>Amount in {currencyInfo(cur).name} ({cur.toUpperCase()})
+          <label>Amount ({cur.toUpperCase()})
             <input value={local} onChange={(e) => setLocal(e.target.value)} inputMode="numeric" />
-            <span className="muted small">= {fmt(amount, 2)} {sym} at {fmtMoney(cur, spot, 2)}</span>
+            <span className="tiny">= {fmt(amount, 2)} {sym} at {fmtMoney(cur, spot, 2)}</span>
           </label>
           <label>Note (optional)
             <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="From Mum" maxLength={80} />
           </label>
           {publicKey ? (
             <div className="action">
-              <button disabled={busy || !(amount > 0)} onClick={send}>
-                {busy ? "Confirm in your wallet…" : `Move ${fmt(amount, 2)} ${sym} from your wallet → this goal`}
+              <button className="cta" disabled={busy || !(amount > 0)} onClick={send}>
+                {busy ? <><Dots /> Confirm in your wallet</> : `Move ${fmt(amount, 2)} ${sym} → this goal`}
               </button>
-              <span className="muted tiny">From: {short(publicKey.toBase58())} · To: {goal.meta.name}</span>
+              <span className="muted tiny">From {short(publicKey.toBase58())} to {goal.meta.name}</span>
             </div>
           ) : (
             <WalletButton />
           )}
           {msg && <p>{msg}</p>}
-          {goal.meta.asset === "USDC" ? (
-            <FaucetButton />
-          ) : (
-            CLUSTER === "devnet" && (
-              <p className="muted tiny">
-                Devnet test {goal.meta.asset}: get some free at <a href="https://faucet.circle.com" target="_blank" rel="noreferrer">faucet.circle.com</a> (Solana devnet).
-              </p>
-            )
-          )}
-          <div className="row">
+          <div className="row" style={{ marginTop: 18 }}>
             <a className="ghost button" href={`https://wa.me/?text=${encodeURIComponent(share)}`} target="_blank" rel="noreferrer">Share on WhatsApp</a>
-            <button className="ghost" onClick={() => navigator.clipboard.writeText(pageUrl)}>Copy link</button>
+            <button className="ghost" onClick={async () => { await navigator.clipboard.writeText(pageUrl); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
+              {copied ? "Copied ✓" : "Copy link"}
+            </button>
+          </div>
+          <div style={{ marginTop: 16 }}>
+            {goal.meta.asset === "USDC" ? (
+              <FaucetButton />
+            ) : (
+              CLUSTER === "devnet" && (
+                <p className="muted tiny">
+                  Devnet test {goal.meta.asset}: get some free at <a href="https://faucet.circle.com" target="_blank" rel="noreferrer">faucet.circle.com</a> (Solana devnet).
+                </p>
+              )
+            )}
           </div>
         </div>
         {qr && (
           <div className="qr">
-            <img src={qr} alt="Solana Pay QR code" />
-            <span className="muted tiny">Scan with Phantom, Solflare or a Seeker to pay with Solana Pay</span>
+            <img src={qr} alt="Solana Pay QR code" width={200} height={200} />
+            <span className="muted tiny">Scan with Phantom, Solflare or a Seeker (Solana Pay)</span>
           </div>
         )}
       </div>
@@ -290,14 +319,16 @@ function Withdraw({ goal, onDone }: { goal: Goal; onDone: () => void }) {
   return (
     <section className="card">
       <h2>Withdraw to your wallet</h2>
-      <p className="muted small">Only your wallet can move money out of this goal.</p>
       {!closed && (
-        <div className="row">
-          <input value={amt} onChange={(e) => setAmt(e.target.value)} placeholder={`${sym} amount`} inputMode="decimal" />
-          <button disabled={busy} onClick={() => run(false)}>
-            {amtNum > 0 ? `Withdraw ${fmt(amtNum, 2)} ${sym} → your wallet` : `Withdraw ${sym} → your wallet`}
-          </button>
-          <button className="ghost" disabled={busy} onClick={() => run(true)}>Withdraw all &amp; close goal → your wallet</button>
+        <div className="stack">
+          <div className="row">
+            <input className="grow" value={amt} onChange={(e) => setAmt(e.target.value)} placeholder={`${sym} amount`} inputMode="decimal" />
+            <button disabled={busy} onClick={() => run(false)}>
+              {amtNum > 0 ? `Withdraw ${fmt(amtNum, 2)} ${sym}` : "Withdraw"}
+            </button>
+          </div>
+          <div><button className="ghost" disabled={busy} onClick={() => run(true)}>Withdraw all &amp; close goal</button></div>
+          <span className="muted tiny">Only your wallet can move money out. It goes back to {publicKey ? short(publicKey.toBase58()) : "your wallet"}.</span>
         </div>
       )}
       {msg && <p>{msg}</p>}
@@ -316,18 +347,22 @@ function WhereMoneyIs({ goal, isOwner }: { goal: Goal; isOwner: boolean }) {
   return (
     <section className="card">
       <h2>Where your money is</h2>
-      <p className="small">Held in this goal&apos;s own {sym} account, which only {isOwner ? "your" : "the owner's"} wallet controls.</p>
-      <div className="row small">
-        <span>Goal account: <code>{short(goal.address)}</code></span>
-        <button className="ghost" onClick={copy}>{copied ? "Copied ✓" : "Copy"}</button>
-        <a href={explorerAddr(goal.address)} target="_blank" rel="noreferrer">View on Solana Explorer</a>
+      <div className="stack">
+        <div className="addr small">
+          <span className="muted">Goal account</span>
+          <code>{short(goal.address)}</code>
+          <button className="ghost" onClick={copy} style={{ padding: "6px 12px" }}>{copied ? "Copied ✓" : "Copy"}</button>
+          <a href={explorerAddr(goal.address)} target="_blank" rel="noreferrer">Explorer ↗</a>
+        </div>
+        <div className="addr small">
+          <span className="muted">Controlled by</span>
+          <a href={explorerAddr(goal.owner)} target="_blank" rel="noreferrer"><code>{short(goal.owner)}</code></a>
+          <span className="good">✓{isOwner && " you"}</span>
+        </div>
+        <span className="muted tiny">
+          A {sym} account only {isOwner ? "your" : "the owner's"} wallet controls. Phantom shows your main balance only — goal money appears here.
+        </span>
       </div>
-      <p className="small">
-        Owner: <a href={explorerAddr(goal.owner)} target="_blank" rel="noreferrer">{short(goal.owner)}</a> ✓{isOwner && " (you)"}
-      </p>
-      <p className="muted tiny">
-        Phantom shows only your main {sym} balance — money in goals appears here, and Withdraw sends it back to your wallet.
-      </p>
     </section>
   );
 }

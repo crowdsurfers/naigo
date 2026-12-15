@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useWallet } from "@solana/wallet-adapter-react";
@@ -12,17 +12,112 @@ export const WalletButton = dynamic(
   { ssr: false },
 );
 
+export function Logo({ size = 32 }: { size?: number }) {
+  return (
+    <svg className="logo" width={size} height={size} viewBox="0 0 256 256" aria-hidden>
+      <rect width="256" height="256" rx="64" fill="#c6f432" />
+      <path d="M80 186V118a48 48 0 0 1 96 0v68" fill="none" stroke="#0d1200" strokeWidth="30" strokeLinecap="round" />
+      <circle cx="176" cy="72" r="15" fill="#0d1200" />
+    </svg>
+  );
+}
+
 export function Header() {
   return (
     <header className="header">
-      <Link href="/" className="brand">
-        <span className="logo">₦</span> Naira Goals
-      </Link>
+      <Link href="/" className="brand"><Logo /> Naigo</Link>
       <div className="row">
-        {CLUSTER === "devnet" && <span className="pill">devnet</span>}
+        {CLUSTER === "devnet" && <span className="netpill">devnet</span>}
         <WalletButton />
       </div>
     </header>
+  );
+}
+
+// ---------- motion helpers (all respect prefers-reduced-motion) ----------
+
+const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+function reducedMotion() {
+  return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+}
+
+/** A number that counts up from 0 (or its previous value) when it appears or changes. */
+export function CountUp({ value, format, ms = 900 }: { value: number; format: (n: number) => string; ms?: number }) {
+  const [shown, setShown] = useState(value);
+  const from = useRef(0);
+  useIsoLayoutEffect(() => {
+    if (!Number.isFinite(value) || reducedMotion()) {
+      setShown(value);
+      from.current = value;
+      return;
+    }
+    const start = performance.now();
+    const a = from.current;
+    let raf = 0;
+    const tick = (t: number) => {
+      const k = Math.min(1, (t - start) / ms);
+      const e = 1 - Math.pow(1 - k, 3); // ease-out cubic
+      setShown(a + (value - a) * e);
+      if (k < 1) raf = requestAnimationFrame(tick);
+      else from.current = value;
+    };
+    setShown(a);
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      from.current = value;
+    };
+  }, [value, ms]);
+  return <span className="num">{format(shown)}</span>;
+}
+
+/** Circular progress (0..1) that sweeps in on mount. */
+export function Ring({ value, size = 120, stroke = 10, children }: { value: number; size?: number; stroke?: number; children?: React.ReactNode }) {
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const v = Math.max(0, Math.min(1, value || 0));
+  const [drawn, setDrawn] = useState(0);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setDrawn(v));
+    return () => cancelAnimationFrame(id);
+  }, [v]);
+  return (
+    <div className="ring" style={{ width: size, height: size }} role="img" aria-label={`${Math.round(v * 100)}% saved`}>
+      <svg width={size} height={size}>
+        <circle className="track" cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} />
+        <circle
+          className="prog" cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} strokeLinecap="round"
+          strokeDasharray={c} strokeDashoffset={c * (1 - drawn)} style={{ opacity: v > 0 ? 1 : 0 }}
+        />
+      </svg>
+      <div className="center">{children}</div>
+    </div>
+  );
+}
+
+export function Dots() {
+  return <span className="dots" aria-hidden><i /><i /><i /></span>;
+}
+
+/** Stat card: small muted label, big bold number, optional small coloured change. */
+export function Stat({ label, value, change, tone, hint }: { label: string; value: React.ReactNode; change?: React.ReactNode; tone?: "up" | "down"; hint?: React.ReactNode }) {
+  return (
+    <div className="stat lift">
+      <span className="label">{label}</span>
+      <b>{value}</b>
+      {change && <span className={`change ${tone ?? ""}`}>{tone === "up" ? "▲" : tone === "down" ? "▼" : null} {change}</span>}
+      {hint && <span className="hint">{hint}</span>}
+    </div>
+  );
+}
+
+export function Callout({ title, children, kind = "warn" }: { title?: React.ReactNode; children: React.ReactNode; kind?: "warn" | "info" }) {
+  return (
+    <div className={`callout ${kind === "info" ? "info" : ""}`} role={kind === "warn" ? "note" : undefined}>
+      <span className="icon" aria-hidden>{kind === "warn" ? "!" : "i"}</span>
+      <div className="small">{title && <b className="title">{title}</b>}{children}</div>
+    </div>
   );
 }
 
@@ -72,9 +167,9 @@ export function FaucetButton({ onDone }: { onDone?: () => void }) {
 
   return (
     <div className="action">
-      <button className="ghost" disabled={busy} onClick={get}>{busy ? "Minting…" : "Get 50 test USDC"}</button>
+      <button className="ghost" disabled={busy} onClick={get}>{busy ? <><Dots /> Minting</> : "Get 50 test USDC"}</button>
       <span className="muted tiny">Devnet test money — not real</span>
-      {msg && <p className="small">{msg}</p>}
+      {msg && <p className="small" style={{ margin: 0 }}>{msg}</p>}
     </div>
   );
 }
@@ -84,7 +179,7 @@ export function CurrencySelect({ value, options, onChange, label = "Your currenc
   const list = options.length ? options : [value];
   return (
     <label className="inline">
-      <span className="muted small">{label}</span>
+      <span className="small">{label}</span>
       <select value={value} onChange={(e) => onChange(e.target.value)}>
         {list.map((c) => (
           <option key={c} value={c}>{c.toUpperCase()} — {currencyInfo(c).label}</option>
@@ -95,5 +190,5 @@ export function CurrencySelect({ value, options, onChange, label = "Your currenc
 }
 
 export function PegWarning({ text }: { text: string | null }) {
-  return text ? <p className="nudge small">⚠ {text}</p> : null;
+  return text ? <Callout title="Stablecoin off its peg">{text}</Callout> : null;
 }

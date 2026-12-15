@@ -1,4 +1,4 @@
-# Deploying Naira Goals
+# Deploying Naigo
 
 Target: GitHub (public repo for judging) and Vercel (Next.js 15, no database).
 

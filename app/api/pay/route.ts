@@ -18,8 +18,8 @@ export async function OPTIONS() {
 }
 
 export async function GET(req: NextRequest) {
-  const icon = new URL("/icon.png", req.nextUrl.origin).toString();
-  return NextResponse.json({ label: "Naira Goals", icon }, { headers: cors });
+  const icon = new URL("/icon.svg", req.nextUrl.origin).toString();
+  return NextResponse.json({ label: "Naigo", icon }, { headers: cors });
 }
 
 export async function POST(req: NextRequest) {
