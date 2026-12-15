@@ -9,11 +9,17 @@ Target: GitHub (public repo for judging) and Vercel (Next.js 15, no database).
   - **Key B (server, mainnet):** use it only in `MAINNET_RPC_URL`. Leave the domain list empty: server calls send no `Origin` header, and Vercel's outbound IPs change, so the protection is that it never leaves the server.
   - Update `.env.local` with both, rebuild, and re-run the secret scan (step 1).
 - [ ] `git status` shows no `.env*` (except `.env.example`) and no `.secrets/`. `.gitignore` covers `.env*`, `*.env`, `.env copy*` and `.secrets/`.
-- [ ] `npm test` and `npm run build` pass.
+- [ ] `npm test` and `npm run build:check` pass.
+
+### Local builds: `build` vs `build:check`
+
+- `npm run build` is a plain `next build` into the default `.next/`. **Vercel runs this one** (default build command and output; don't override them, and don't set `NEXT_DIST_DIR` on Vercel).
+- `npm run build:check` is the same build, written to `.next-build/` instead (`NEXT_DIST_DIR=.next-build`, read in `next.config.mjs`). Use it for local checks: it never touches `.next/`, which a running `npm run dev` owns. Building into or deleting `.next/` under a live dev server makes it answer plain-text 500s (e.g. `/api/rates`).
+- `.next-build/` is gitignored. If you do want `npm run build` locally, stop the dev server first.
 
 ## 1. Secret scan of the production build
 
-Run `npm run build`, then check that none of these appear anywhere in `.next/` (and especially not in `.next/static/`, which is what browsers download):
+Run `npm run build:check`, then check that none of these appear anywhere in `.next-build/` (and especially not in `.next-build/static/`, which is what browsers download). It's the same output Vercel builds into `.next/`:
 
 - `COINGECKO_API_KEY`
 - `MAINNET_RPC_URL` and the Helius key inside it
