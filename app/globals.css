@@ -202,6 +202,9 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .
 .holdings td:nth-child(n+2), .holdings th:nth-child(n+2) { text-align: right; }
 details ul { margin: 8px 0 0; padding-left: 18px; }
 summary { cursor: pointer; color: var(--muted); }
+.howcalc { margin: 4px 2px 0; }
+.howcalc ul li { margin-bottom: 6px; line-height: 1.5; }
+.card .howcalc { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 .tablewrap { width: 100%; overflow-x: auto; }
 
 /* dots loader */

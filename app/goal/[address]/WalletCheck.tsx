@@ -12,6 +12,7 @@ import { fmtMoney, fmtMoneyShort } from "@/lib/currencies";
 import type { AssetId } from "@/lib/assets";
 import { assetLabel } from "@/lib/goalText";
 import StressChart, { stressSentence } from "./StressChart";
+import HowWeCalculate from "../../HowWeCalculate";
 import { Callout, CountUp, Dots, Spinner } from "../../ui";
 
 interface Excluded {
@@ -292,6 +293,7 @@ export default function WalletCheck({
           </p>
         </div>
       )}
+      <HowWeCalculate part="readiness" />
     </section>
   );
 }

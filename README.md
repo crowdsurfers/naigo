@@ -31,6 +31,17 @@ Goal details (name, target, due date, mode, currency, stablecoin, rate at creati
 
 All CoinGecko calls go through the server routes `app/api/rates` and `app/api/wallet-check`, so the API key never reaches the browser. Every call has a timeout, and responses are cached (5 minutes for prices, 6 hours for daily history).
 
+## How we calculate this
+
+The app shows the same explanation in a collapsible "How we calculate this" section on the goal page.
+
+- **Weekly plan:** we load 365 days of CoinGecko daily prices for your currency against the goal's stablecoin. From the last 90 days we take the trend (drift) and volatility (σ) of the rate. The weekly amount is what's left to save, divided by the weeks to the due date.
+- **Target:** a goal that follows the dollar (or euro) is fixed in the stablecoin at the rate on the day it was created. A goal with a fixed local price adds a cautious buffer: we plan for the currency being 1σ stronger than its trend by the due date (σ·√days).
+- **Value protected:** each deposit is valued at CoinGecko's rate on the day it arrived, compared with today's rate.
+- **Readiness check:** each token's price and liquidity come from CoinGecko's onchain data. We leave out tokens with no price, under $10,000 of liquidity, or a holding worth more than half the token's liquidity across its pools, because they likely can't be sold at that price. Dust and anything beyond the 30 largest holdings is left out too. A "bad week" is each token's 1σ weekly move (std-dev of daily log returns × √7) from 90 days of daily prices. A token with no history counts as fully at risk. The stress test replays the last 90 days.
+
+These are estimates from current CoinGecko data, not guarantees.
+
 ## How Solana is used
 
 - `SystemProgram.createAccountWithSeed` plus `InitializeAccount3` create one stablecoin token account per goal (USDC, EURC or USDT mint), owned by your wallet.

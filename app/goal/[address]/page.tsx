@@ -14,6 +14,7 @@ import { currencyInfo, fmtMoney } from "@/lib/currencies";
 import { assetLabel, modeLabel, pegWarning, planWords } from "@/lib/goalText";
 import { Burst, Callout, Check, CountUp, Dots, FaucetButton, PegWarning, Ring, Spinner, Stat, WalletButton, scrollToEl, useFlash } from "../../ui";
 import WalletCheck from "./WalletCheck";
+import HowWeCalculate from "../../HowWeCalculate";
 
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
@@ -178,6 +179,7 @@ export default function GoalPage() {
           ))}
         </div>
       )}
+      {plan && <HowWeCalculate part="plan" />}
 
       {plan && <Contribute goal={goal} spot={plan.spot} suggested={plan.weeklyUsdc} preset={preset} onDone={() => load().then(() => celebrate("in"))} />}
 
