@@ -188,6 +188,8 @@ button:active:not(:disabled) { transform: scale(.97); }
 button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 button:disabled { opacity: .45; cursor: not-allowed; }
 .ghost { background: var(--card-2); color: var(--text); }
+.linkbtn { background: none; padding: 0; border-radius: 4px; color: var(--muted); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.linkbtn:hover:not(:disabled) { background: none; color: var(--text); }
 .danger { background: var(--red); color: #1a0402; }
 .danger:hover:not(:disabled) { background: #ff9284; }
 .confirmcard { background: var(--bg); border: 1px solid rgba(255, 122, 107, .35); border-radius: 16px; padding: 18px 20px; }

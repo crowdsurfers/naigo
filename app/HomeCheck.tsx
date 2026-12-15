@@ -14,10 +14,12 @@ export default function HomeCheck({
   cur,
   rates,
   onProtect,
+  onSkip,
 }: {
   cur: string;
   rates: RatesData | null; // home rates for `cur` per USDC
   onProtect: (goal: { name: string; target: string }) => void;
+  onSkip: () => void; // open an empty create-goal form: the check is optional
 }) {
   const [name, setName] = useState("");
   const [target, setTarget] = useState("");
@@ -28,8 +30,10 @@ export default function HomeCheck({
   const remaining = spot && local > 0 ? local / spot : 0;
   const sym = assetLabel("USDC", CLUSTER);
   const C = cur.toUpperCase();
+  const skip = <button type="button" className="linkbtn small" onClick={onSkip}>Skip the check — create a goal directly</button>;
 
   const fields = (
+    <>
     <div className="formgrid">
       <div className="field">
         <label htmlFor="cover-name">What are you saving for?</label>
@@ -43,6 +47,8 @@ export default function HomeCheck({
         </span>
       </div>
     </div>
+    <p style={{ margin: "-4px 0 16px" }}>{skip}</p>
+    </>
   );
 
   if (!ready || !spot) {
@@ -50,6 +56,7 @@ export default function HomeCheck({
       <section className="card" id="cover-check">
         <h2 style={{ margin: 0 }}>Can your wallet cover it?</h2>
         <p className="muted small">Loading live {C} rates from CoinGecko…</p>
+        <p style={{ margin: 0 }}>{skip}</p>
       </section>
     );
   }

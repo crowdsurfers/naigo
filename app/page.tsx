@@ -82,13 +82,15 @@ export default function Home() {
     load();
   }, [load]);
 
-  const openForm = useCallback(() => {
+  // Opens the create-goal form right under the hero. `g` = values from the wallet check; null = empty form.
+  // Creating a goal never needs the check, and a wallet is asked for only at "Create goal".
+  const openForm = useCallback((g: { name: string; target: string } | null) => {
+    setPrefill((p) => ({ name: g?.name ?? "", target: g?.target ?? "", n: (p?.n ?? 0) + 1 }));
     setFormOpen(true);
     setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
   }, []);
-  // "Protect a goal" opens the form straight away; a wallet is asked for only at "Create goal"
   function protect() {
-    openForm();
+    openForm(null);
   }
 
   const name = currencyInfo(cur).name;
@@ -135,12 +137,6 @@ export default function Home() {
         )}
       </section>
 
-      <HomeCheck
-        cur={cur}
-        rates={rates && rates.currency === cur ? rates : null}
-        onProtect={(g) => { setPrefill((p) => ({ ...g, n: (p?.n ?? 0) + 1 })); openForm(); }}
-      />
-
       {formOpen && (
         <section className="card formcard" ref={formRef} id="new-goal">
           <div className="row between">
@@ -150,6 +146,14 @@ export default function Home() {
           <NewGoal cur={cur} currencies={rates?.currencies ?? []} onCur={(c) => { setCur(c); pickCurrency(c); }} send={sendTransaction} prefill={prefill} />
         </section>
       )}
+
+      <HomeCheck
+        cur={cur}
+        rates={rates && rates.currency === cur ? rates : null}
+        onProtect={(g) => openForm(g)}
+        onSkip={() => openForm(null)}
+      />
+
 
       {!publicKey ? (
         <section className="connect">
@@ -230,8 +234,8 @@ function NewGoal({
   const { setVisible: openWalletModal } = useWalletModal();
   useEffect(() => {
     if (!prefill) return;
-    if (prefill.name) setName(prefill.name);
-    if (prefill.target) setTarget(prefill.target);
+    setName(prefill.name); // "" = empty form (hero button / skip link)
+    setTarget(prefill.target);
     setMode("dollar"); // the wallet check assumed "follows the dollar"
   }, [prefill]);
 
