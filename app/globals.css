@@ -142,6 +142,8 @@ input, select {
   background: var(--bg); border: 1px solid var(--line-2); color: var(--text);
   border-radius: 12px; padding: 12px 14px; font-size: 1rem; font-family: inherit; min-width: 0;
 }
+/* placeholders are hints, not values: dimmer than labels (--muted), far dimmer than typed text (--text) */
+input::placeholder, textarea::placeholder { color: #5c625a; opacity: 1; }
 input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
 select { appearance: none; padding-right: 38px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23959c93' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-position: calc(100% - 14px) 50%; background-repeat: no-repeat; }
 fieldset { border: 0; padding: 0; margin: 0 0 18px; }
@@ -150,6 +152,13 @@ legend { color: var(--muted); font-size: .95rem; padding: 0; margin-bottom: 8px;
 .radio:has(input:checked) { background: var(--accent-soft); }
 .radio input { margin-top: 4px; accent-color: var(--accent); }
 label.inline { flex-direction: row; align-items: center; gap: 10px; margin: 0; flex-wrap: wrap; }
+.field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 20px; }
+.field > label { margin: 0; }
+.inputrow { display: flex; gap: 8px; align-items: stretch; }
+.inputrow input { flex: 1; }
+.inputrow button { padding: 0 18px; flex: none; }
+.fieldhint { font-size: .82rem; color: var(--muted); line-height: 1.45; }
+.fieldhint.error { color: var(--red); }
 .formgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 
 button, .button {
@@ -162,6 +171,11 @@ button:active:not(:disabled) { transform: scale(.97); }
 button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 button:disabled { opacity: .45; cursor: not-allowed; }
 .ghost { background: var(--card-2); color: var(--text); }
+.danger { background: var(--red); color: #1a0402; }
+.danger:hover:not(:disabled) { background: #ff9284; }
+.confirmcard { background: var(--bg); border: 1px solid rgba(255, 122, 107, .35); border-radius: 16px; padding: 18px 20px; }
+.confirmcard .q { margin: 0 0 4px; font-weight: 600; color: var(--text); }
+.confirmcard .muted { margin: 0 0 14px; }
 .ghost:hover:not(:disabled), a.ghost:hover { background: #242824; }
 .cta { padding: 16px 30px; font-size: 1.08rem; }
 .seg { display: inline-flex; gap: 4px; padding: 4px; background: var(--bg); border-radius: 999px; flex-wrap: wrap; }
@@ -243,6 +257,13 @@ summary { cursor: pointer; color: var(--muted); }
   .keynums { gap: 28px; }
   .activity li { grid-template-columns: 42px 1fr; }
   .activity li > a { grid-column: 2; }
+  /* deposit button: full width, one line */
+  .contribute .action { align-items: stretch; width: 100%; }
+  .contribute .cta { font-size: 1rem; padding: 15px 16px; white-space: nowrap; }
+  /* confirm card: two equal buttons side by side */
+  .confirmcard { padding: 16px; }
+  .confirmcard .row { flex-wrap: nowrap; }
+  .confirmcard .row button { flex: 1; padding: 12px 10px; font-size: .95rem; white-space: nowrap; }
 }
 .stat b span, .big span { font-family: var(--font-stack); letter-spacing: 0; font-weight: 600; }
 

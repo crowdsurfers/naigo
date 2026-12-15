@@ -343,28 +343,32 @@ function Contribute({ goal, spot, suggested, preset, onDone }: { goal: Goal; spo
       <h2>Add to this goal</h2>
       <div className="contribute">
         <div className="grow">
-          <label>Amount ({cur.toUpperCase()})
-            <input
-              value={local}
-              onChange={(e) => { touched.current = true; setExact(null); setCapNote(null); setLocal(e.target.value); }}
-              inputMode="numeric"
-              aria-invalid={!!problem}
-            />
-            <span className="tiny">= {fmt(amount, 2)} {sym} at {fmtMoney(cur, spot, 2)}</span>
-          </label>
-          {publicKey && (
-            <div className="row tiny" style={{ marginTop: -6, gap: 10 }}>
-              <span className="muted">
-                In your wallet: {balance === null ? "…" : <>{fmt(floorCents(balance), 2)} {sym} (≈ {fmtMoney(cur, balance * spot)})</>}
-              </span>
-              <button type="button" className="ghost" style={{ padding: "4px 12px" }} disabled={!(balance && balance > 0) || !!busy} onClick={setMax}>Max</button>
+          <div className="field">
+            <label htmlFor="dep-amount">Amount ({cur.toUpperCase()})</label>
+            <div className="inputrow">
+              <input
+                id="dep-amount"
+                value={local}
+                onChange={(e) => { touched.current = true; setExact(null); setCapNote(null); setLocal(e.target.value); }}
+                inputMode="numeric"
+                aria-invalid={!!problem}
+                aria-describedby="dep-amount-hint"
+              />
+              {publicKey && (
+                <button type="button" className="ghost" disabled={!(balance && balance > 0) || !!busy} onClick={setMax}>Max</button>
+              )}
             </div>
-          )}
-          {problem ? <p className="error small" role="alert" style={{ margin: 0 }}>{problem}</p>
-            : capNote && <p className="muted tiny" style={{ margin: 0 }}>{capNote}</p>}
-          <label>Note (optional)
-            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="From Mum" maxLength={80} />
-          </label>
+            <span className="fieldhint" id="dep-amount-hint">
+              = {fmt(amount, 2)} {sym} at {fmtMoney(cur, spot, 2)}
+              {publicKey && <> · In your wallet: {balance === null ? "…" : <>{fmt(floorCents(balance), 2)} {sym} (≈ {fmtMoney(cur, balance * spot)})</>}</>}
+            </span>
+            {problem ? <span className="fieldhint error" role="alert">{problem}</span>
+              : capNote && <span className="fieldhint">{capNote}</span>}
+          </div>
+          <div className="field">
+            <label htmlFor="dep-note">Note (optional)</label>
+            <input id="dep-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. From Mum" maxLength={80} />
+          </div>
           {publicKey ? (
             <div className="action">
               <button className={`cta ${done ? "is-done" : ""}`} disabled={!!busy || !(amount > 0) || !!problem} onClick={send} aria-live="polite">
@@ -378,8 +382,8 @@ function Contribute({ goal, spot, suggested, preset, onDone }: { goal: Goal; spo
           ) : (
             <WalletButton />
           )}
-          {msg && <p>{msg}</p>}
-          <div className="row" style={{ marginTop: 18 }}>
+          {msg && <p className="small">{msg}</p>}
+          <div className="row" style={{ marginTop: 24 }}>
             <a className="ghost button" href={`https://wa.me/?text=${encodeURIComponent(share)}`} target="_blank" rel="noreferrer">Share on WhatsApp</a>
             <button className="ghost" onClick={async () => { await navigator.clipboard.writeText(pageUrl); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
               {copied ? "Link copied" : "Copy link"}
@@ -420,13 +424,28 @@ function Withdraw({ goal, onDone }: { goal: Goal; onDone: (closed: boolean) => v
   const [done, flashDone] = useFlash();
   const [msg, setMsg] = useState<React.ReactNode>(null);
   const [closed, setClosed] = useState(false);
+  const [confirming, setConfirming] = useState(false); // the "Withdraw all & close goal" confirm card
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const openerRef = useRef<HTMLButtonElement>(null);
   const amtNum = Number(amt);
+
+  useEffect(() => {
+    if (!confirming) return;
+    cancelRef.current?.focus(); // the safe choice has focus
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeConfirm();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirming]);
+  function closeConfirm() {
+    setConfirming(false);
+    setTimeout(() => openerRef.current?.focus(), 0);
+  }
 
   async function run(all: boolean) {
     if (!publicKey) return;
     const amount = all ? goal.balance : Number(amt);
     if (!all && !(amount > 0 && amount <= goal.balance)) return setMsg(<span className="error">Enter an amount up to {goal.balance} {sym}</span>);
-    if (all && !confirm(`Move all ${goal.balance} ${sym} to your wallet and close this goal? This can't be undone.`)) return;
+    setConfirming(false);
     setBusy({ all, step: "sign" });
     setMsg(null);
     try {
@@ -457,18 +476,33 @@ function Withdraw({ goal, onDone }: { goal: Goal; onDone: (closed: boolean) => v
       {!closed && (
         <div className="stack">
           <div className="row">
-            <input className="grow" value={amt} onChange={(e) => setAmt(e.target.value)} placeholder={`${sym} amount`} inputMode="decimal" />
+            <input className="grow" value={amt} onChange={(e) => setAmt(e.target.value)} placeholder={`Amount in ${sym}`} aria-label={`Amount to withdraw, in ${sym}`} inputMode="decimal" />
             <button className={done ? "is-done" : undefined} disabled={!!busy} onClick={() => run(false)} aria-live="polite">
               {busy && !busy.all ? <><Spinner /> {busy.step === "sign" ? "Confirm in wallet" : "Confirming"}</>
                 : done ? <><Check /> Withdrawn</>
                 : amtNum > 0 ? `Withdraw ${fmt(amtNum, 2)} ${sym}` : "Withdraw"}
             </button>
           </div>
-          <div>
-            <button className="ghost" disabled={!!busy} onClick={() => run(true)}>
-              {busy && busy.all ? <><Spinner /> {busy.step === "sign" ? "Confirm in wallet" : "Confirming"}</> : <>Withdraw all &amp; close goal</>}
-            </button>
-          </div>
+          {confirming ? (
+            <div className="confirmcard" role="alertdialog" aria-labelledby="close-q" aria-describedby="close-d">
+              <p id="close-q" className="q">
+                {goal.balance > 0
+                  ? <>Move all {fmt(goal.balance, 2)} {sym} to your wallet and close this goal?</>
+                  : <>Close this goal? It&apos;s empty, so nothing moves.</>}
+              </p>
+              <p id="close-d" className="muted small">This can&apos;t be undone.</p>
+              <div className="row">
+                <button ref={cancelRef} className="ghost" onClick={closeConfirm}>Cancel</button>
+                <button className="danger" onClick={() => run(true)}>Withdraw &amp; close</button>
+              </div>
+            </div>
+          ) : (
+            <div>
+              <button ref={openerRef} className="ghost" disabled={!!busy} onClick={() => { setMsg(null); setConfirming(true); }}>
+                {busy && busy.all ? <><Spinner /> {busy.step === "sign" ? "Confirm in wallet" : "Confirming"}</> : <>Withdraw all &amp; close goal</>}
+              </button>
+            </div>
+          )}
           <span className="muted tiny">Only your wallet can move money out. It goes back to {publicKey ? short(publicKey.toBase58()) : "your wallet"}.</span>
         </div>
       )}

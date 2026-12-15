@@ -266,11 +266,11 @@ function NewGoal({
   return (
     <div style={{ marginTop: 20 }}>
       <label>What are you saving for?
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Used car deposit" maxLength={60} />
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Used car deposit" maxLength={60} />
       </label>
       <div className="formgrid">
         <label>What does it cost today? ({cur.toUpperCase()})
-          <input value={target} onChange={(e) => setTarget(e.target.value)} inputMode="numeric" placeholder={fmt(3_500_000)} />
+          <input value={target} onChange={(e) => setTarget(e.target.value)} inputMode="numeric" placeholder={`e.g. ${fmt(3_500_000)}`} />
           {targetLocal > 0 && estSpot && <span className="small">≈ {fmt(targetLocal / estSpot, 2)} {assetLabel(asset, CLUSTER)} at today&apos;s rate</span>}
         </label>
         <label>When do you need it?
