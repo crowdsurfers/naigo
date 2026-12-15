@@ -1,11 +1,12 @@
 "use client";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { CLUSTER, explorerTx } from "@/lib/config";
 import { readJson } from "@/lib/api";
 import { currencyInfo } from "@/lib/currencies";
+import { useTicker } from "@/lib/useTicker";
 
 // Wallet button must only render in the browser
 export const WalletButton = dynamic(
@@ -232,18 +233,112 @@ export function FaucetButton({ onDone }: { onDone?: () => void }) {
   );
 }
 
-/** Local-currency picker. `options` are CoinGecko-supported codes from /api/rates. */
+/**
+ * Local-currency picker: a listbox in our design (code, name, 1-year change vs the dollar from the ticker).
+ * Keyboard: ↑/↓, Home/End, letters jump, Enter/Space picks, Esc/Tab closes. Falls back to the native
+ * <select> until the ticker data is there (or if there's only one option).
+ */
 export function CurrencySelect({ value, options, onChange, label = "Your currency" }: { value: string; options: string[]; onChange: (c: string) => void; label?: string }) {
-  const list = options.length ? options : [value];
+  const { data: ticker } = useTicker();
+  // while a currency's rates reload, `options` is briefly empty: use the ticker's list so the picker stays put
+  const list = options.length ? options : ticker?.items.length ? ticker.items.map((i) => i.code) : [value];
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const wrap = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const lb = useRef<HTMLUListElement>(null);
+  const uid = useId();
+
+  // close on a click or tap outside
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    lb.current?.focus();
+    document.getElementById(`${uid}-${active}`)?.scrollIntoView({ block: "nearest" });
+  }, [open, active, uid]);
+
+  if (!ticker || list.length < 2) {
+    return (
+      <label className="inline">
+        {label && <span className="small">{label}</span>}
+        <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label || "Your currency"}>
+          {list.map((c) => (
+            <option key={c} value={c}>{c.toUpperCase()} — {currencyInfo(c).label}</option>
+          ))}
+        </select>
+      </label>
+    );
+  }
+
+  const change = (c: string) => ticker.items.find((i) => i.code === c)?.change1y ?? null;
+  const show = () => { setActive(Math.max(0, list.indexOf(value))); setOpen(true); };
+  const pick = (i: number) => { onChange(list[i]); setOpen(false); btn.current?.focus(); };
+  function onListKey(e: React.KeyboardEvent) {
+    const last = list.length - 1;
+    if (e.key === "ArrowDown") setActive((a) => Math.min(last, a + 1));
+    else if (e.key === "ArrowUp") setActive((a) => Math.max(0, a - 1));
+    else if (e.key === "Home") setActive(0);
+    else if (e.key === "End") setActive(last);
+    else if (e.key === "Enter" || e.key === " ") pick(active);
+    else if (e.key === "Escape") { setOpen(false); btn.current?.focus(); }
+    else if (e.key === "Tab") { setOpen(false); return; }
+    else if (/^[a-z]$/i.test(e.key)) {
+      const k = e.key.toLowerCase();
+      const from = list.findIndex((c, i) => i > active && c.startsWith(k));
+      const i = from >= 0 ? from : list.findIndex((c) => c.startsWith(k));
+      if (i >= 0) setActive(i);
+    } else return;
+    e.preventDefault();
+  }
+
   return (
-    <label className="inline">
-      {label && <span className="small">{label}</span>}
-      <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label || "Your currency"}>
-        {list.map((c) => (
-          <option key={c} value={c}>{c.toUpperCase()} — {currencyInfo(c).label}</option>
-        ))}
-      </select>
-    </label>
+    <div className="inline curpick" ref={wrap}>
+      {label && <span className="small" id={`${uid}-label`}>{label}</span>}
+      <button
+        ref={btn}
+        type="button"
+        className="curbtn"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-labelledby={label ? `${uid}-label ${uid}-btn` : undefined}
+        aria-label={label ? undefined : `Your currency: ${currencyInfo(value).label}`}
+        id={`${uid}-btn`}
+        onClick={() => (open ? setOpen(false) : show())}
+        onKeyDown={(e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); show(); } }}
+      >
+        <b>{value.toUpperCase()}</b> <span className="muted">{currencyInfo(value).label}</span>
+        <svg width="12" height="8" viewBox="0 0 12 8" aria-hidden><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </button>
+      {open && (
+        <ul ref={lb} className="curlist" role="listbox" tabIndex={-1} aria-label={label || "Your currency"} aria-activedescendant={`${uid}-${active}`} onKeyDown={onListKey}>
+          <li className="curhead" role="presentation"><span>Currency</span><span>1 year vs $</span></li>
+          {list.map((c, i) => {
+            const ch = change(c);
+            return (
+              <li
+                key={c}
+                id={`${uid}-${i}`}
+                role="option"
+                aria-selected={c === value}
+                className={i === active ? "active" : undefined}
+                onPointerEnter={() => setActive(i)}
+                onClick={() => pick(i)}
+              >
+                <b>{c.toUpperCase()}</b>
+                <span className="muted">{currencyInfo(c).label}</span>
+                {ch === null ? <span className="muted num">—</span>
+                  : <span className={`num ${ch >= 0 ? "up" : "down"}`}>{ch >= 0 ? "▲" : "▼"} {Math.abs(ch * 100).toFixed(1)}%</span>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }
 

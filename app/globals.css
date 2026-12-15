@@ -159,6 +159,23 @@ label.inline { flex-direction: row; align-items: center; gap: 10px; margin: 0; f
 .inputrow button { padding: 0 18px; flex: none; }
 .fieldhint { font-size: .82rem; color: var(--muted); line-height: 1.45; }
 .fieldhint.error { color: var(--red); }
+/* currency picker (custom listbox) */
+.curpick { position: relative; }
+.curbtn { background: var(--bg); color: var(--text); border: 1px solid var(--line-2); border-radius: 12px; padding: 12px 14px; font-weight: 400; gap: 10px; }
+.curbtn b { font-weight: 700; }
+.curbtn svg { color: var(--muted); transition: transform var(--t-ui) var(--ease-out); }
+.curbtn[aria-expanded="true"] svg { transform: rotate(180deg); }
+.curbtn:hover:not(:disabled) { background: var(--card-2); }
+.curlist {
+  position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; width: max-content; min-width: 300px; max-width: calc(100vw - 32px);
+  max-height: min(360px, 60vh); overflow-y: auto; margin: 0; padding: 6px; list-style: none;
+  background: var(--card); border: 1px solid var(--line-2); border-radius: 16px; box-shadow: 0 18px 50px rgba(0, 0, 0, .55); outline: none;
+}
+.curlist li { display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; padding: 11px 12px; border-radius: 10px; cursor: pointer; font-size: .95rem; }
+.curlist li.active { background: var(--card-2); }
+.curlist li[aria-selected="true"] b { color: var(--accent); }
+.curlist li .num { text-align: right; font-size: .9rem; white-space: nowrap; }
+.curlist .curhead { cursor: default; padding: 6px 12px 8px; font-size: .78rem; color: var(--muted); grid-template-columns: 1fr auto; }
 .formgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 
 button, .button {
